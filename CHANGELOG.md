@@ -196,6 +196,8 @@ here when you upgrade from 1.2.
 - **The OAuth endpoints follow the specifications more closely**: HTTP Basic client authentication works for every grant
   and is announced, every 401 carries a challenge, authorization responses carry `iss` (RFC 9207), and Protected Resource
   Metadata names the endpoint that was asked for. With auth on, a public plain-HTTP issuer is flagged at start.
+- Task tools get the same context as regular tools: `ctx.auth`, `getCurrentToolContext()`, logs forwarded to the client. `elicitConfirmation` works in them.
+- A task tool's client requests (elicitation, sampling, roots) reach the client once the task runs in the background: through the SDK's task queue and `tasks/result`, with the task in `input_required` meanwhile. They used to go to the GET stream, and without one they were lost. In JSON response mode, and for `optional` tools the SDK polls itself, they go the direct way.
 
 ### Changed
 
@@ -259,6 +261,7 @@ here when you upgrade from 1.2.
   instead of their own capacity and sweep code.
 - Every refusal and failure of the HTTP layer answers through `sendJsonRpcError`: a JSON-RPC error with `id: null`, whichever route refuses. Legacy SSE message errors and the global handler no longer answer with their own shapes.
 - Both HTTP session handlers share one setup: `refuseWhenFull`, `registerSession`, `findOwnSession`, `closeSession`, `abandonSession` in `transport/session-wiring.ts`. A session that the limits refuse or that fails to connect now also releases its MCP session. Session ownership compares principals through `authIdentityKey`.
+- Tools and task tools build their context through `registry/request-context.ts`.
 
 ### Dependencies
 

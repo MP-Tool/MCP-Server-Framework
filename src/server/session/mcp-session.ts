@@ -337,6 +337,8 @@ export class McpSession implements LogNotificationHandler {
     TaskToolRegistry.bindToSdk(this.sdk, taskTools, {
       logger: this.logger,
       stateless: this.options.stateless ?? false,
+      jsonResponse: this.options.jsonResponse,
+      logNotificationHandler: this,
       resultScrubber: this.options.resultScrubber,
       anonymousScopes: this.options.anonymousScopes,
     });

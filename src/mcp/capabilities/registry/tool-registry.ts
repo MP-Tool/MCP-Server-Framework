@@ -13,26 +13,26 @@
 
 import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { RequestHandlerExtra, RequestOptions } from "@modelcontextprotocol/sdk/shared/protocol.js";
-import type { CallToolResult, ServerNotification, ServerRequest } from "@modelcontextprotocol/sdk/types.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
 import type { z } from "zod";
 
 import type { ToolDefinition, ToolContext, ToolProvider, AuditToolIoLevel } from "../../types/index.js";
-import { createProgressReporter } from "../../handlers/index.js";
 import { SecretScrubber } from "../../../logger/index.js";
-import { mcpLogger } from "../../../logger/index.js";
 import { scrubCallToolResult, scrubThrownError } from "./result-scrub.js";
-import type { LogNotificationHandler } from "../../../logger/core/index.js";
-import { withExtendedContext } from "../../../logger/core/context.js";
 import { JsonRpcErrorCode, AppError } from "../../../errors/index.js";
 import { withSpan, MCP_ATTRIBUTES, SpanKind } from "../../../telemetry/index.js";
 import { getServerMetrics } from "../../../telemetry/metrics.js";
 import { BaseRegistry } from "./base-registry.js";
-import type { ScrubbingBindOptions } from "./base-registry.js";
 import { enforceScopeOrThrow, scopeSubject } from "./scope-enforcement.js";
-import { authUsername } from "../../../utils/auth-identity.js";
-import { runWithToolContext } from "../../current-tool-context.js";
+import {
+  buildClientRequests,
+  buildRequestContext,
+  callChannel,
+  createMcpLogSender,
+  runInRequestContext,
+} from "./request-context.js";
+import type { McpLogSender, RequestBindOptions, SdkRequestExtra } from "./request-context.js";
 import { auditActor, logAuditEvent } from "../../../logger/audit/index.js";
 import { errorMessage } from "../../../utils/error-helpers.js";
 
@@ -61,15 +61,7 @@ const SdkBindingMessages = {
  * scrubbing individually via `ToolDefinition.scrubResult: false`.
  * @internal
  */
-export interface ToolBindOptions extends ScrubbingBindOptions {
-  readonly stateless: boolean;
-  /**
-   * Whether the transport answers with plain JSON instead of an SSE stream. Decides how a tool's
-   * client requests (elicitation, sampling, roots) reach the client.
-   */
-  readonly jsonResponse?: boolean | undefined;
-  /** Session-level notification handler for bridging framework logs → MCP notifications/message */
-  readonly logNotificationHandler?: LogNotificationHandler | undefined;
+export interface ToolBindOptions extends RequestBindOptions {
   /**
    * How much request/response detail the per-call `tool.call` audit records
    * (always secret-scrubbed). Defaults to `"summary"` when omitted.
@@ -77,15 +69,12 @@ export interface ToolBindOptions extends ScrubbingBindOptions {
   readonly auditToolIo?: AuditToolIoLevel | undefined;
 }
 
-/** The SDK's `extra` argument of a tool callback. */
-type SdkToolExtra = RequestHandlerExtra<ServerRequest, ServerNotification>;
-
 /** What every call of a bound tool shares. */
 interface ToolCallBinding extends ToolBindOptions {
   readonly sdk: McpServer;
   readonly auditToolIo: AuditToolIoLevel;
   /** Bridges framework logs to MCP notifications; unset when the session has no handler. */
-  readonly sendMcpLog: ReturnType<typeof mcpLogger.createContextLogger> | undefined;
+  readonly sendMcpLog: McpLogSender | undefined;
 }
 
 /** One call of a tool. */
@@ -273,18 +262,12 @@ export class ToolRegistry extends BaseRegistry<ToolDefinition> implements ToolPr
    * @internal
    */
   static bindToSdk(sdk: McpServer, tools: readonly ToolDefinition[], options: ToolBindOptions): void {
-    const { logger, logNotificationHandler, resultScrubber } = options;
+    const { logger } = options;
     const auditToolIo: AuditToolIoLevel = options.auditToolIo ?? "summary";
 
-    // Bridge framework logger → MCP notifications/message for this session.
     // When set, any logger.*() call during tool execution is also forwarded
     // to the connected MCP client as a notifications/message notification.
-    // Log notifications reach the same client transcript as tool results —
-    // scrub them with the same configured instance (falls back to the default
-    // scrubber inside createContextLogger when result scrubbing is disabled).
-    const sendMcpLog = logNotificationHandler
-      ? mcpLogger.createContextLogger(logNotificationHandler, resultScrubber)
-      : undefined;
+    const sendMcpLog = createMcpLogSender(options);
 
     if (tools.length === 0) {
       logger.trace(SdkBindingMessages.NO_TOOLS);
@@ -321,18 +304,16 @@ export class ToolRegistry extends BaseRegistry<ToolDefinition> implements ToolPr
   private static async handleToolCall(
     tool: ToolDefinition,
     args: Record<string, unknown>,
-    extra: SdkToolExtra,
+    extra: SdkRequestExtra,
     binding: ToolCallBinding,
   ): Promise<CallToolResult> {
-    // SDK flows req.auth → extra.authInfo when bearer auth middleware is active
-    const authInfo = extra.authInfo;
-
     // Tool-level scope enforcement (RBAC). Anonymous requests fall back to the
     // restricted anonymous scope set (if configured) so they are gated too;
     // `context.auth` stays derived from the real `authInfo` only.
     enforceScopeOrThrow(
       tool.requiredScopes,
-      scopeSubject(authInfo, binding.anonymousScopes),
+      // SDK flows req.auth → extra.authInfo when bearer auth middleware is active
+      scopeSubject(extra.authInfo, binding.anonymousScopes),
       "Tool",
       tool.name,
       binding.logger,
@@ -342,85 +323,16 @@ export class ToolRegistry extends BaseRegistry<ToolDefinition> implements ToolPr
     // Per-call audit accumulator: domain detail (e.g. affected resources) the handler
     // attaches via context.recordAuditDetail, merged into the final tool.call event.
     const auditDetail: Record<string, unknown> = {};
-    const context = ToolRegistry.buildToolContext(extra, binding, auditDetail);
-
-    // Wrap tool execution so that:
-    // 1. logger.*() calls are forwarded as MCP notifications/message (Logger Step 11)
-    // 2. getCurrentToolContext() returns the context from anywhere in the call stack
-    const executeInToolContext = () =>
-      runWithToolContext(context, () => ToolRegistry.executeToolCall({ tool, args, context, auditDetail }, binding));
-
-    const { sendMcpLog } = binding;
-    if (!sendMcpLog) return executeInToolContext();
-
-    // Identity label for the log prefix (username convention on auth.extra; else clientId).
-    const userLabel = authUsername(authInfo?.extra) ?? authInfo?.clientId;
-    return withExtendedContext(
-      {
-        sendMcpLog,
-        requestId: String(extra.requestId),
-        ...(extra.sessionId && { sessionId: extra.sessionId }),
-        ...(userLabel && { user: userLabel }),
-      },
-      executeInToolContext,
-    );
-  }
-
-  /** Builds the context a tool handler receives. */
-  private static buildToolContext(
-    extra: SdkToolExtra,
-    binding: ToolCallBinding,
-    auditDetail: Record<string, unknown>,
-  ): ToolContext {
-    const { signal: abortSignal, requestId, sessionId, authInfo } = extra;
-    const progressToken = extra._meta?.progressToken;
-
-    return {
-      reportProgress: createProgressReporter(extra.sendNotification.bind(extra), progressToken),
-      abortSignal,
-      requestId,
-      sessionId,
-      stateless: binding.stateless,
-      sendNotification: extra.sendNotification.bind(extra),
-      recordAuditDetail: (detail) => {
+    const context: ToolContext = {
+      ...buildRequestContext(extra, binding.stateless, (detail) => {
         mergeAuditDetail(auditDetail, detail);
-      },
-      // authInfo.extra is populated by the onAuthenticated hook in auth-middleware.ts.
-      ...(authInfo && { auth: { authInfo, extra: authInfo.extra } }),
-      ...ToolRegistry.buildClientRequests(extra, binding),
-    };
-  }
-
-  /** The client requests a handler can make: only in stateful mode and with the client's capability. */
-  private static buildClientRequests(
-    extra: SdkToolExtra,
-    { sdk, stateless, jsonResponse }: ToolCallBinding,
-  ): Pick<ToolContext, "createMessage" | "listRoots" | "elicitInput"> {
-    if (stateless) return {};
-    const clientCaps = sdk.server.getClientCapabilities();
-
-    // Send on this call's own stream: without `relatedRequestId` the SDK uses the standalone
-    // GET stream, and a client that has none open never sees the request. In JSON response
-    // mode the call has no stream and the SDK would drop it, so the GET stream is all there
-    // is. The signal ties the request to the call, so cancelling one cancels the other.
-    const clientRequestOptions: RequestOptions = {
-      signal: extra.signal,
-      ...(!jsonResponse && { relatedRequestId: extra.requestId }),
-    };
-
-    return {
-      ...(clientCaps?.sampling && {
-        createMessage: (params: Parameters<NonNullable<ToolContext["createMessage"]>>[0]) =>
-          sdk.server.createMessage(params, clientRequestOptions),
       }),
-      ...(clientCaps?.roots && { listRoots: () => sdk.server.listRoots(undefined, clientRequestOptions) }),
-      ...(clientCaps?.elicitation && {
-        elicitInput: (
-          params: Parameters<NonNullable<ToolContext["elicitInput"]>>[0],
-          requestOptions?: RequestOptions,
-        ) => sdk.server.elicitInput(params, { ...clientRequestOptions, ...requestOptions }),
-      }),
+      ...buildClientRequests(binding, callChannel(extra, binding.jsonResponse)),
     };
+
+    return runInRequestContext(context, extra, binding.sendMcpLog, () =>
+      ToolRegistry.executeToolCall({ tool, args, context, auditDetail }, binding),
+    );
   }
 
   /**

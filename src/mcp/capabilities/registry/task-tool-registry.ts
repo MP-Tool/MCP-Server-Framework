@@ -25,16 +25,22 @@ import type {
   TaskToolProvider,
   TaskCreateContext,
   TaskOperationContext,
-  SendNotificationFn,
+  TaskSupport,
 } from "../../types/index.js";
-import { createProgressReporter } from "../../handlers/index.js";
 import { withSpan, MCP_ATTRIBUTES, SpanKind } from "../../../telemetry/index.js";
 import { getServerMetrics } from "../../../telemetry/metrics.js";
 import { BaseRegistry } from "./base-registry.js";
 import type { ScrubbingBindOptions } from "./base-registry.js";
+import {
+  buildClientRequests,
+  buildRequestContext,
+  callChannel,
+  createMcpLogSender,
+  runInRequestContext,
+} from "./request-context.js";
+import type { ClientRequestChannel, McpLogSender, RequestBindOptions, SdkRequestExtra } from "./request-context.js";
 import { scrubThrownError } from "./result-scrub.js";
 import { enforceScopeOrThrow, scopeSubject } from "./scope-enforcement.js";
-import type { SdkAuthInfo } from "./scope-enforcement.js";
 import { errorMessage } from "../../../utils/error-helpers.js";
 
 // ============================================================================
@@ -48,10 +54,14 @@ const SdkBindingMessages = {
   TASK_EXECUTING: "Task tool [%s] executing operation: %s",
   TASK_COMPLETED: "Task tool [%s:%s] completed in %dms",
   TASK_ERROR: "Error in task tool [%s:%s]:",
+  TASK_NOT_RESUMED: "Task %s not set back to working, it has ended: %s",
 } as const;
 
 /** Fixed, so a caller who is refused cannot choose how long the failed task stays in the store. */
 const FAILED_TASK_TTL_MS = 5 * 60 * 1000;
+
+/** Task tools have their own lifecycle and do not emit the per-call tool.call audit. */
+const noTaskAudit = (): void => {};
 
 // ============================================================================
 // SDK Binding Options
@@ -62,28 +72,13 @@ const FAILED_TASK_TTL_MS = 5 * 60 * 1000;
  * here; results are scrubbed by the session's task store (see `createScrubbingTaskStore`).
  * @internal
  */
-export interface TaskToolBindOptions extends ScrubbingBindOptions {
-  readonly stateless: boolean;
-}
+export type TaskToolBindOptions = RequestBindOptions;
 
-// ============================================================================
-// SDK Extra Interface
-// ============================================================================
-
-/**
- * SDK extra shape shared by all three task handler methods.
- * @internal
- */
-interface SdkTaskExtra {
-  readonly signal: AbortSignal;
-  readonly requestId: string | number;
-  readonly sessionId?: string | undefined;
-  readonly _meta?: { progressToken?: string | number | undefined } | undefined;
-  readonly sendNotification: SendNotificationFn;
-  readonly taskId?: string | undefined;
-  readonly taskStore?: unknown;
-  /** Verified auth of the request (SDK flows `req.auth` here); `undefined` when anonymous. */
-  readonly authInfo?: SdkAuthInfo | undefined;
+/** What every operation of a bound task tool shares. */
+interface TaskToolBinding extends TaskToolBindOptions {
+  readonly sdk: McpServer;
+  /** Bridges framework logs to MCP notifications; unset when the session has no handler. */
+  readonly sendMcpLog: McpLogSender | undefined;
 }
 
 // ============================================================================
@@ -178,7 +173,8 @@ export class TaskToolRegistry extends BaseRegistry<TaskToolDefinition> implement
    * @experimental
    */
   static bindToSdk(sdk: McpServer, taskTools: readonly TaskToolDefinition[], options: TaskToolBindOptions): void {
-    const { logger, stateless, anonymousScopes, resultScrubber } = options;
+    const { logger, anonymousScopes, resultScrubber } = options;
+    const binding: TaskToolBinding = { ...options, sdk, sendMcpLog: createMcpLogSender(options) };
 
     if (taskTools.length === 0) {
       logger.trace(SdkBindingMessages.NO_TASK_TOOLS);
@@ -207,14 +203,16 @@ export class TaskToolRegistry extends BaseRegistry<TaskToolDefinition> implement
               logger,
               extra,
             );
-            const context: TaskCreateContext = TaskToolRegistry.buildTaskContext(sdk, extra, stateless);
-            return await TaskToolRegistry.runTaskOp(
-              taskTool,
-              "createTask",
-              "task_create",
-              context,
-              { logger, resultScrubber },
-              () => taskTool.taskHandler.createTask(args, context),
+            const context = TaskToolRegistry.buildCreateContext(taskSupport, extra, binding);
+            return await runInRequestContext(context, extra, binding.sendMcpLog, () =>
+              TaskToolRegistry.runTaskOp(
+                taskTool,
+                "createTask",
+                "task_create",
+                context,
+                { logger, resultScrubber },
+                () => taskTool.taskHandler.createTask(args, context),
+              ),
             );
           } catch (error) {
             return TaskToolRegistry.createFailedTask(extra.taskStore, error);
@@ -222,27 +220,25 @@ export class TaskToolRegistry extends BaseRegistry<TaskToolDefinition> implement
         },
 
         getTask: (args: unknown, extra) => {
-          const context: TaskOperationContext = {
-            ...TaskToolRegistry.buildTaskContext(sdk, extra, stateless),
-            taskId: extra.taskId,
-          };
-          return TaskToolRegistry.runTaskOp(taskTool, "getTask", "task_get", context, { logger, resultScrubber }, () =>
-            taskTool.taskHandler.getTask(args, context),
+          const context = TaskToolRegistry.buildOperationContext(extra, binding);
+          return runInRequestContext(context, extra, binding.sendMcpLog, () =>
+            TaskToolRegistry.runTaskOp(taskTool, "getTask", "task_get", context, { logger, resultScrubber }, () =>
+              taskTool.taskHandler.getTask(args, context),
+            ),
           );
         },
 
         getTaskResult: (args: unknown, extra) => {
-          const context: TaskOperationContext = {
-            ...TaskToolRegistry.buildTaskContext(sdk, extra, stateless),
-            taskId: extra.taskId,
-          };
-          return TaskToolRegistry.runTaskOp(
-            taskTool,
-            "getTaskResult",
-            "task_get_result",
-            context,
-            { logger, resultScrubber },
-            () => taskTool.taskHandler.getTaskResult(args, context),
+          const context = TaskToolRegistry.buildOperationContext(extra, binding);
+          return runInRequestContext(context, extra, binding.sendMcpLog, () =>
+            TaskToolRegistry.runTaskOp(
+              taskTool,
+              "getTaskResult",
+              "task_get_result",
+              context,
+              { logger, resultScrubber },
+              () => taskTool.taskHandler.getTaskResult(args, context),
+            ),
           );
         },
       };
@@ -285,23 +281,78 @@ export class TaskToolRegistry extends BaseRegistry<TaskToolDefinition> implement
   }
 
   /**
-   * Builds the full task context (base + task store + client-capability
-   * bridges) — the shape of {@link TaskCreateContext}; operation contexts add
-   * `taskId` on top. Common to all three task handler methods.
+   * The context of `createTask`. The task it starts outlives the call, so once the task exists its
+   * requests to the client go through the task's own channel; the store is wrapped to catch the id.
+   *
+   * A client polls unless the SDK does it for an `optional` tool called without a `task` parameter,
+   * and that request stays open, so it can ask directly. The SDK does not tell whether the parameter
+   * was there; a `ttl` proves it. An `optional` call with a `task` parameter but no `ttl` therefore
+   * asks directly too, and the request fails instead of waiting for a poll that never comes.
    */
-  private static buildTaskContext(
-    sdk: McpServer,
-    extra: SdkTaskExtra & Pick<TaskCreateContext, "taskStore">,
-    stateless: boolean,
+  private static buildCreateContext(
+    taskSupport: TaskSupport,
+    extra: SdkRequestExtra & Pick<TaskCreateContext, "taskStore">,
+    binding: TaskToolBinding,
   ): TaskCreateContext {
-    const base = TaskToolRegistry.buildBaseContext(extra, stateless);
-    const clientCaps = !stateless ? sdk.server.getClientCapabilities() : undefined;
+    const { jsonResponse, stateless, logger } = binding;
+    const direct = callChannel(extra, jsonResponse);
+    const clientPolls = !jsonResponse && (taskSupport === "required" || extra.taskRequestedTtl !== undefined);
+
+    let taskId: string | undefined;
+    const trackingStore: RequestTaskStore = {
+      ...extra.taskStore,
+      createTask: async (params) => {
+        const task = await extra.taskStore.createTask(params);
+        taskId = task.taskId;
+        return task;
+      },
+    };
+    const channel = clientPolls ? TaskToolRegistry.taskChannel(extra.taskStore, () => taskId, direct, logger) : direct;
+
     return {
-      ...base,
+      ...buildRequestContext(extra, stateless, noTaskAudit),
+      taskStore: clientPolls ? trackingStore : extra.taskStore,
+      ...buildClientRequests(binding, channel),
+    };
+  }
+
+  /** The context of `getTask` and `getTaskResult`, which answer a request of their own. */
+  private static buildOperationContext(
+    extra: SdkRequestExtra & Pick<TaskOperationContext, "taskStore" | "taskId">,
+    binding: TaskToolBinding,
+  ): TaskOperationContext {
+    return {
+      ...buildRequestContext(extra, binding.stateless, noTaskAudit),
       taskStore: extra.taskStore,
-      ...(clientCaps?.sampling && { createMessage: sdk.server.createMessage.bind(sdk.server) }),
-      ...(clientCaps?.roots && { listRoots: sdk.server.listRoots.bind(sdk.server) }),
-      ...(clientCaps?.elicitation && { elicitInput: sdk.server.elicitInput.bind(sdk.server) }),
+      taskId: extra.taskId,
+      ...buildClientRequests(binding, callChannel(extra, binding.jsonResponse)),
+    };
+  }
+
+  /**
+   * Sends a task's request through the SDK's task queue, which only `tasks/result` delivers. A client
+   * calls that for a task in `input_required`, so the status goes there first and back afterwards.
+   * Until the task exists the client has no id to poll, so the request goes the direct way.
+   */
+  private static taskChannel(
+    taskStore: RequestTaskStore,
+    currentTaskId: () => string | undefined,
+    direct: ClientRequestChannel,
+    logger: TaskToolBinding["logger"],
+  ): ClientRequestChannel {
+    return async (send) => {
+      const taskId = currentTaskId();
+      if (taskId === undefined) return direct(send);
+
+      await taskStore.updateTaskStatus(taskId, "input_required");
+      try {
+        return await send({ relatedTask: { taskId } });
+      } finally {
+        // A task cancelled in the meantime stays cancelled: the store refuses the change.
+        await taskStore.updateTaskStatus(taskId, "working").catch((error: unknown) => {
+          logger.debug(SdkBindingMessages.TASK_NOT_RESUMED, taskId, errorMessage(error));
+        });
+      }
     };
   }
 
@@ -348,38 +399,6 @@ export class TaskToolRegistry extends BaseRegistry<TaskToolDefinition> implement
       },
       { kind: SpanKind.SERVER },
     );
-  }
-
-  /**
-   * Builds the shared base context from SDK extra parameters.
-   * Common to all three task handler methods.
-   */
-  private static buildBaseContext(
-    extra: SdkTaskExtra,
-    stateless: boolean,
-  ): {
-    reportProgress: TaskCreateContext["reportProgress"];
-    sendNotification: TaskCreateContext["sendNotification"];
-    recordAuditDetail: TaskCreateContext["recordAuditDetail"];
-    abortSignal: AbortSignal;
-    requestId: string | number;
-    sessionId?: string | undefined;
-    stateless: boolean;
-  } {
-    const progressToken = extra._meta?.progressToken;
-    const reportProgress = createProgressReporter(extra.sendNotification.bind(extra), progressToken);
-
-    return {
-      reportProgress,
-      sendNotification: extra.sendNotification.bind(extra),
-      // Task tools have their own lifecycle and do not emit the per-call tool.call audit,
-      // so audit detail recorded here is intentionally a no-op.
-      recordAuditDetail: () => {},
-      abortSignal: extra.signal,
-      requestId: extra.requestId,
-      sessionId: extra.sessionId,
-      stateless,
-    };
   }
 }
 
