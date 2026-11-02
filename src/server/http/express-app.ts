@@ -369,6 +369,7 @@ const PROTECTED_RESOURCE_PATHS: readonly string[] = [TRANSPORT_ROUTES.MCP, TRANS
  * Security constraints:
  * - redirect_uri must use https: (or http: for localhost only)
  * - Dangerous schemes (javascript:, data:, file:) are rejected
+ * - A client with a name keeps the redirect URIs it registered
  * - This is safe because /register already allows open registration — this middleware
  *   does the same thing lazily. The SDK authorize handler then finds the client and
  *   proceeds normally.
@@ -419,7 +420,8 @@ function createClientAutoRegistration(
       }
 
       // Validate redirect_uri scheme to prevent open-redirect attacks (CWE-601)
-      if (parseClientRedirectUri(redirectUri) === null) {
+      const redirectUrl = parseClientRedirectUri(redirectUri);
+      if (redirectUrl === null) {
         logger.warn("Rejected auto-registration for client %s: invalid redirect_uri scheme", clientId);
         next();
         return;
@@ -437,14 +439,20 @@ function createClientAutoRegistration(
         } as Parameters<typeof provider.clientsStore.registerClient>[0]);
         logger.debug("Auto-registered unknown client %s at /authorize", clientId);
       } else if (!existing.redirect_uris.includes(redirectUri)) {
-        if (existing.redirect_uris.length >= MAX_REDIRECT_URIS_PER_CLIENT) {
+        if (existing.client_name !== undefined) {
+          // The login page shows the name, so it must not vouch for an address anyone can add by asking.
+          // Loopback needs no adding: the SDK accepts any port there.
+          if (!isLocalHost(redirectUrl.hostname)) {
+            logger.warn("Not adding a redirect_uri to the named client %s: it has to register it", clientId);
+          }
+        } else if (existing.redirect_uris.length >= MAX_REDIRECT_URIS_PER_CLIENT) {
           logger.warn(
             "Rejected redirect_uri update for client %s: limit of %d reached",
             clientId,
             MAX_REDIRECT_URIS_PER_CLIENT,
           );
         } else {
-          // Known client but new redirect_uri (e.g., VS Code with different port) — update
+          // A client registered here earlier, nameless: the page only shows the address it returns to.
           await provider.clientsStore.registerClient({
             ...existing,
             redirect_uris: [...existing.redirect_uris, redirectUri],

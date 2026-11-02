@@ -126,6 +126,9 @@ here when you upgrade from 1.2.
 - **Authorization is bound tighter**: codes only work for their client, request and resource; `/authorize/local` only accepts
   a form that matches a pending request; a refresh for another resource is refused; revocation checks the client; sign-in
   pages are never cached; failed logins are audited.
+- **A request can no longer add a redirect URI to a named client**: `GET /authorize` appended any allowed URI permanently, and
+  the login page then showed that client's name for someone else's address. Clients without a name keep this, as they
+  need it after a restart; loopback ports vary anyway. A named client with a changed web callback has to register again.
 
 ### Fixed
 
