@@ -199,6 +199,7 @@ here when you upgrade from 1.2.
 - Task tools get the same context as regular tools: `ctx.auth`, `getCurrentToolContext()`, logs forwarded to the client. `elicitConfirmation` works in them.
 - A task tool's client requests (elicitation, sampling, roots) reach the client once the task runs in the background: through the SDK's task queue and `tasks/result`, with the task in `input_required` meanwhile. They used to go to the GET stream, and without one they were lost. In JSON response mode, and for `optional` tools the SDK polls itself, they go the direct way.
 - Scope-filtered lists follow the call: without auth and without `anonymousScopes` (stdio) a scoped capability stays listed, as it can be called.
+- An invalid `OTEL_METRIC_EXPORT_INTERVAL` is reported as a configuration error, naming the variable, instead of failing the start with a raw error.
 
 ### Changed
 

@@ -16,8 +16,9 @@ import {
   commaSeparatedList,
   byteSizeSchema,
   durationSchema,
+  optionalDurationSchema,
 } from "../utils/zod-helpers.js";
-import { BYTE_SIZE_REGEX, parseDuration, stripTrailingSlashes } from "../utils/string-helpers.js";
+import { BYTE_SIZE_REGEX, stripTrailingSlashes } from "../utils/string-helpers.js";
 // Safe direction: `errors/` imports nothing from `config/`, so this cannot recreate the
 // circular-import TDZ crash that once broke startup.
 import { FrameworkErrorFactory } from "../errors/index.js";
@@ -600,11 +601,7 @@ export const frameworkEnvSchema = z
      * pushes metrics to the OTLP endpoint or console.
      * Accepts human-readable durations like '60s', '5m', or plain millisecond counts.
      */
-    OTEL_METRIC_EXPORT_INTERVAL: z
-      .string()
-      .transform((val) => parseDuration(val))
-      .pipe(z.number().int().positive())
-      .optional(),
+    OTEL_METRIC_EXPORT_INTERVAL: optionalDurationSchema(),
 
     /**
      * Metric exporters to activate (comma-separated).

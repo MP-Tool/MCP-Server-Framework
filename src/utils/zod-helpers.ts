@@ -137,6 +137,31 @@ export function optionalCommaSeparatedList() {
 }
 
 // ============================================================================
+// Parsed Strings
+// ============================================================================
+
+/**
+ * Zod schema for a string a parser turns into a value.
+ *
+ * A parser's error surfaces as a Zod issue (→ ZodError) instead of a bare Error, so an invalid
+ * value flows through the same ConfigurationError taxonomy as every other schema field.
+ *
+ * @param parse - Turns the string into the value; throws when it is invalid
+ * @param invalidMessage - The issue's message when the parser throws something without one
+ * @returns Zod schema that accepts `string` and outputs what `parse` returns
+ */
+export function parsedSchema<T>(parse: (value: string) => T, invalidMessage: string) {
+  return z.string().transform((val, ctx): T => {
+    try {
+      return parse(val);
+    } catch (err) {
+      ctx.addIssue({ code: "custom", message: errorMessage(err, invalidMessage) });
+      return z.NEVER;
+    }
+  });
+}
+
+// ============================================================================
 // Byte Size
 // ============================================================================
 
@@ -157,27 +182,14 @@ export function optionalCommaSeparatedList() {
  * ```
  */
 export function byteSizeSchema(defaultValue: string) {
-  return z
-    .string()
-    .transform((val, ctx) => {
-      try {
-        return parseByteSize(val);
-      } catch (err) {
-        // Surface as a Zod issue (→ ZodError) instead of a bare Error, so an invalid value
-        // flows through the same ConfigurationError taxonomy as every other schema field.
-        ctx.addIssue({
-          code: "custom",
-          message: errorMessage(err, "invalid byte size"),
-        });
-        return z.NEVER;
-      }
-    })
-    .prefault(defaultValue);
+  return parsedSchema(parseByteSize, "invalid byte size").prefault(defaultValue);
 }
 
 // ============================================================================
 // Duration
 // ============================================================================
+
+const durationValue = () => parsedSchema(parseDuration, "invalid duration");
 
 /**
  * Zod schema for human-readable duration environment variables.
@@ -193,23 +205,23 @@ export function byteSizeSchema(defaultValue: string) {
  * ```typescript
  * // In env schema:
  * MCP_RATE_LIMIT_WINDOW_MS: durationSchema('15m').pipe(z.number().int().min(1000)),
- * OTEL_METRIC_EXPORT_INTERVAL: durationSchema('60s'),
  * ```
  */
 export function durationSchema(defaultValue: string) {
-  return z
-    .string()
-    .transform((val, ctx) => {
-      try {
-        return parseDuration(val);
-      } catch (err) {
-        // Surface as a Zod issue (→ ZodError) instead of a bare Error, so an invalid value
-        // flows through the same ConfigurationError taxonomy as every other schema field.
-        ctx.addIssue({ code: "custom", message: errorMessage(err, "invalid duration") });
-        return z.NEVER;
-      }
-    })
-    .prefault(defaultValue);
+  return durationValue().prefault(defaultValue);
+}
+
+/**
+ * Like {@link durationSchema} without a default: a positive duration, or `undefined` when unset.
+ *
+ * @example
+ * ```typescript
+ * // In env schema:
+ * OTEL_METRIC_EXPORT_INTERVAL: optionalDurationSchema(),
+ * ```
+ */
+export function optionalDurationSchema() {
+  return durationValue().pipe(z.number().int().positive()).optional();
 }
 
 /**
