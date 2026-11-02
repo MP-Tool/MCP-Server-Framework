@@ -23,6 +23,7 @@ import { logger as baseLogger } from "../../../logger/index.js";
 import { isLocalHost, stripTrailingSlashes } from "../../../utils/string-helpers.js";
 import { isSpecialUseAddress } from "./public-fetch.js";
 import { assertJsonContentType, INSECURE_ISSUER_ENV, insecureHttpAllowed, OAUTH_FETCH_TIMEOUT_MS } from "./http.js";
+import { errorMessage } from "../../../utils/error-helpers.js";
 
 // ============================================================================
 // Logger
@@ -270,7 +271,7 @@ export async function fetchOidcDiscovery(
   try {
     assertFetchableIssuer(discoveryUrl, options);
   } catch (err) {
-    const reason = err instanceof Error ? err.message : "invalid URL";
+    const reason = errorMessage(err, "invalid URL");
     logger.error(LogMessages.SSRF_BLOCKED, discoveryUrl, reason);
     throw err;
   }
@@ -284,7 +285,7 @@ export async function fetchOidcDiscovery(
       signal: AbortSignal.timeout(OAUTH_FETCH_TIMEOUT_MS),
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "network error";
+    const message = errorMessage(err, "network error");
     logger.error(LogMessages.FETCH_FAILED, discoveryUrl, message);
     throw new Error(`OIDC discovery fetch failed for ${normalizedIssuer}: ${message}`, { cause: err });
   }
@@ -375,7 +376,7 @@ export async function fetchOidcDiscovery(
     try {
       validateDiscoveredEndpoint(url, issuerOrigin);
     } catch (err) {
-      const reason = err instanceof Error ? err.message : "invalid URL";
+      const reason = errorMessage(err, "invalid URL");
       logger.error(LogMessages.SSRF_BLOCKED, url, reason);
       throw new Error(`OIDC discovery ${field} is unsafe: ${reason}`, { cause: err });
     }

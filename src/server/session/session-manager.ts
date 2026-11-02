@@ -23,6 +23,7 @@ import { InMemorySessionStore } from "./in-memory-store.js";
 import type { SessionStore, SessionStats } from "./session-store.js";
 import { SessionHousekeeper } from "./session-housekeeper.js";
 import { SESSION_CLOSE_REASONS, SESSION_STATES } from "./session.js";
+import { errorMessage } from "../../utils/error-helpers.js";
 
 // ============================================================================
 // Session Configuration
@@ -554,7 +555,7 @@ export class SessionManagerImpl implements SessionManager {
     try {
       await fn();
     } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
+      const msg = errorMessage(error);
       logger.warn(LogMessages.LIFECYCLE_HOOK_ERROR, name, sessionId, msg);
     }
   }

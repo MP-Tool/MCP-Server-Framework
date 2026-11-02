@@ -16,6 +16,7 @@ import { logger as baseLogger } from "../../../logger/index.js";
 import { TRANSPORT_LOG_COMPONENTS } from "../constants.js";
 import type { TransportRequestHandler } from "./transport.js";
 import { sendError } from "./transport.js";
+import { errorMessage } from "../../../utils/error-helpers.js";
 
 const logger = baseLogger.child({
   component: TRANSPORT_LOG_COMPONENTS.STREAMABLE_HTTP,
@@ -66,7 +67,7 @@ export class StatelessHandler implements TransportRequestHandler {
         const results = await Promise.allSettled([transport.close(), mcpSession.dispose()]);
         for (const result of results) {
           if (result.status === "rejected") {
-            const reason = result.reason instanceof Error ? result.reason.message : String(result.reason);
+            const reason = errorMessage(result.reason);
             logger.warn(LogMessages.STATELESS_CLEANUP_ERROR, reason);
           }
         }

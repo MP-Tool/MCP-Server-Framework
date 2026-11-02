@@ -26,7 +26,6 @@ import { createPkcePair, fetchUserProfile, randomUrlSafe, redeemAuthorizationCod
 import {
   auditLoginRejected,
   authorizationRequestOf,
-  errorMessage,
   formValue,
   loginTransactionKey,
   type AuthorizationRequest,
@@ -37,6 +36,7 @@ import {
 import { BoundedMap } from "./state.js";
 import { LoginDeniedError } from "./types.js";
 import type { ProviderConnection, ResolvedProvider, UpstreamLogin, UpstreamLoginConfig } from "./types.js";
+import { errorMessage } from "../../../utils/error-helpers.js";
 
 const LogMessages = {
   UPSTREAM_START: "Sign-in via %s started for client %s",

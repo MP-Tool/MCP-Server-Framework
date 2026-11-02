@@ -17,6 +17,7 @@ import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import { logger } from "../logger/index.js";
 import { getCurrentToolContext } from "./current-tool-context.js";
 import type { ToolContext } from "./types/context.js";
+import { errorMessage } from "../utils/error-helpers.js";
 
 /**
  * Outcome of a confirmation prompt.
@@ -89,7 +90,7 @@ export async function elicitConfirmation(options: ElicitConfirmationOptions): Pr
     }
     // Covers clients that advertise `elicitation` without the `form` sub-capability
     // (the SDK throws before sending) as well as client-side elicitation errors.
-    logger.debug("elicitConfirmation failed, treating as unsupported: %s", String(err));
+    logger.debug("elicitConfirmation failed, treating as unsupported: %s", errorMessage(err));
     return "unsupported";
   }
 

@@ -42,6 +42,7 @@ import { createJsonRpcError, HttpStatus, JsonRpcErrorCode, TransportErrorMessage
 import { logger as baseLogger } from "../../logger/index.js";
 import { logSecurityEvent } from "./logging.js";
 import { createFailureBudget } from "./failure-budget.js";
+import { errorMessage } from "../../utils/error-helpers.js";
 
 // `req.auth` is augmented onto Express by the SDK's bearer-auth module (imported above).
 // We add the consumer seam for injecting a pre-built AuthContext (e.g. a custom OIDC bridge);
@@ -228,7 +229,7 @@ async function applyOnAuthenticated(
     const extra = await hook(authInfo);
     if (extra) return { ...authInfo, extra: { ...(authInfo.extra ?? {}), ...extra } };
   } catch (err) {
-    logger.warn(LogMessages.HOOK_ERROR, err instanceof Error ? err.message : String(err));
+    logger.warn(LogMessages.HOOK_ERROR, errorMessage(err));
   }
   return authInfo;
 }
@@ -361,7 +362,7 @@ function withDpop(
           throw new InvalidTokenError("Token has expired");
         }
       } catch (err) {
-        logger.debug(LogMessages.VERIFY_ERROR, err instanceof Error ? err.message : String(err));
+        logger.debug(LogMessages.VERIFY_ERROR, errorMessage(err));
         refuse(HttpStatus.UNAUTHORIZED, new InvalidTokenError("Invalid or expired token"));
         return;
       }
@@ -459,11 +460,7 @@ function withRequestAuthenticators(
       try {
         authInfo = await authenticator.authenticate(req.headers);
       } catch (err) {
-        logger.error(
-          LogMessages.AUTHENTICATOR_ERROR,
-          authenticator.name,
-          err instanceof Error ? err.message : String(err),
-        );
+        logger.error(LogMessages.AUTHENTICATOR_ERROR, authenticator.name, errorMessage(err));
         res
           .status(HttpStatus.SERVICE_UNAVAILABLE)
           .json(createJsonRpcError(JsonRpcErrorCode.INTERNAL_ERROR, "Authentication is temporarily unavailable"));
@@ -592,7 +589,7 @@ function createGenericAuthMiddleware(
     try {
       authInfo = await verifier.verifyAccessToken(token);
     } catch (err) {
-      logger.debug(LogMessages.VERIFY_ERROR, err instanceof Error ? err.message : String(err));
+      logger.debug(LogMessages.VERIFY_ERROR, errorMessage(err));
       fail(HttpStatus.UNAUTHORIZED, "Invalid or expired token");
       return;
     }

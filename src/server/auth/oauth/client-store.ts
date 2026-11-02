@@ -13,8 +13,8 @@ import type { KeyedClient } from "./client-assertion.js";
 import type { RegisteredClient } from "./client-credentials.js";
 import { publicKeysOf } from "./client-keys.js";
 import { isClientIdentifierUrl, type createClientMetadataResolver } from "./client-metadata.js";
-import { errorMessage } from "./sign-in.js";
 import { BoundedMap } from "./state.js";
+import { errorMessage } from "../../../utils/error-helpers.js";
 
 const logger = baseLogger.child({ component: "oauth-core" });
 

@@ -14,6 +14,7 @@ import * as path from "node:path";
 import type { LogLevel } from "../core/types.js";
 import { DEFAULT_LOG_COMPONENTS, LOG_FILE_EXTENSION } from "../core/constants.js";
 import { BaseLogWriter } from "./base-writer.js";
+import { errorMessage } from "../../utils/error-helpers.js";
 
 /**
  * Configuration for the file writer.
@@ -160,7 +161,7 @@ export class FileWriter extends BaseLogWriter {
       }
     } catch (error) {
       // File logging is optional — report failure on stderr (stdout reserved for MCP protocol)
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       process.stderr.write(`[FileWriter] Initialization failed (file logging disabled): ${message}\n`);
       this.enabled = false;
     }
@@ -221,7 +222,7 @@ export class FileWriter extends BaseLogWriter {
       this.warnedComponents.delete(component);
       return true;
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       this.warnOnce(component, `Failed to create stream for ${component}: ${message}`);
       return false;
     }

@@ -45,6 +45,7 @@ import { logger as frameworkLogger } from "../../logger/index.js";
 import type { SecretScrubber } from "../../logger/index.js";
 import type { LogNotificationHandler, McpLogLevel } from "../../logger/core/index.js";
 import { MCP_LEVEL_ORDER } from "../../logger/core/constants.js";
+import { errorMessage } from "../../utils/error-helpers.js";
 
 // ============================================================================
 // Types
@@ -419,7 +420,7 @@ export class McpSession implements LogNotificationHandler {
       await this.sdk.server.sendResourceUpdated({ uri });
       this.logger.trace(LogMessages.RESOURCE_UPDATED_SENT, uri);
     } catch (error) {
-      this.logger.warn("Error sending resource updated for %s: %s", uri, String(error));
+      this.logger.warn("Error sending resource updated for %s: %s", uri, errorMessage(error));
     }
   }
 

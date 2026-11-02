@@ -253,6 +253,8 @@ here when you upgrade from 1.2.
   scopes, clock tolerance and token digests each have one implementation.
 - `createOAuthProviderCore` only wires the authorization server together now; authorization codes, the client store, pending
   sign-ins and the credential login are modules of their own.
+- A thrown value becomes text through one function, `errorMessage()`, instead of 50 inline copies. Some log lines lose the `Error:`
+  prefix the bare `String(err)` left there.
 
 ### Dependencies
 

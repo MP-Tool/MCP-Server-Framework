@@ -35,6 +35,7 @@ import type { ScrubbingBindOptions } from "./base-registry.js";
 import { scrubThrownError } from "./result-scrub.js";
 import { enforceScopeOrThrow, scopeSubject } from "./scope-enforcement.js";
 import type { SdkAuthInfo } from "./scope-enforcement.js";
+import { errorMessage } from "../../../utils/error-helpers.js";
 
 // ============================================================================
 // Constants
@@ -278,7 +279,7 @@ export class TaskToolRegistry extends BaseRegistry<TaskToolDefinition> implement
     const task = await taskStore.createTask({ ttl: FAILED_TASK_TTL_MS });
     await taskStore.storeTaskResult(task.taskId, "failed", {
       isError: true,
-      content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }],
+      content: [{ type: "text", text: errorMessage(error) }],
     });
     return { task: { ...task, status: "failed" } };
   }

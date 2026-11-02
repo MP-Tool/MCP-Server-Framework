@@ -26,6 +26,7 @@ import { scrubThrownError } from "./result-scrub.js";
 import { AppError } from "../../../errors/index.js";
 import { enforceScopeOrThrow, scopeSubject } from "./scope-enforcement.js";
 import type { ScopeCheckRequest, SdkAuthInfo } from "./scope-enforcement.js";
+import { errorMessage } from "../../../utils/error-helpers.js";
 
 // ============================================================================
 // Constants
@@ -221,7 +222,7 @@ export class PromptRegistry extends BaseRegistry<PromptDefinition> implements Pr
                   })),
                 };
               } catch (error) {
-                const msg = error instanceof Error ? error.message : String(error);
+                const msg = errorMessage(error);
                 logger.error(SdkBindingMessages.PROMPT_ERROR, prompt.name, msg);
                 if (error instanceof AppError) throw scrubThrownError(error, resultScrubber);
                 throw scrubThrownError(
@@ -294,11 +295,7 @@ export class PromptRegistry extends BaseRegistry<PromptDefinition> implements Pr
           const result = await complete(fieldName, value as string);
           return result.values;
         } catch (error) {
-          logger.warn(
-            "Completion callback failed for field '%s': %s",
-            fieldName,
-            error instanceof Error ? error.message : String(error),
-          );
+          logger.warn("Completion callback failed for field '%s': %s", fieldName, errorMessage(error));
           return [];
         }
       });

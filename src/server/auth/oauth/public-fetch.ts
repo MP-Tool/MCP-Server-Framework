@@ -24,6 +24,7 @@
 import dns from "node:dns";
 import https from "node:https";
 import net from "node:net";
+import { toError } from "../../../utils/error-helpers.js";
 
 // ============================================================================
 // Special-use Addresses (RFC 6890, IANA special-purpose registries)
@@ -214,7 +215,7 @@ export async function fetchPublicJson(url: string, options: PublicFetchOptions):
         if (lookupOptions.all === true) callback(null, [...addresses]);
         else if (first) callback(null, first.address, first.family);
       },
-      (error: unknown) => callback(error instanceof Error ? error : new Error(String(error)), "", 4),
+      (error: unknown) => callback(toError(error), "", 4),
     );
   };
 

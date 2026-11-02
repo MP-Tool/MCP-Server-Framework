@@ -19,6 +19,7 @@ import {
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import { logAuditEvent } from "../../../logger/audit/index.js";
 import type { Logger } from "../../../logger/index.js";
+import { errorMessage } from "../../../utils/error-helpers.js";
 
 /**
  * The challenge of the token and revocation endpoints: HTTP Basic (RFC 7617) is the HTTP
@@ -158,7 +159,7 @@ export function refuseClient(
   const oauthError =
     error instanceof OAuthError ? error : new ServerError("The authorization server encountered an error");
   if (!(error instanceof OAuthError)) {
-    logger.error("%s failed: %s", action, error instanceof Error ? error.message : String(error));
+    logger.error("%s failed: %s", action, errorMessage(error));
   }
   logAuditEvent({
     category: "auth",

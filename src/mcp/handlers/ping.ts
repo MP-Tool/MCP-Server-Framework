@@ -16,6 +16,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { PingRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { logger as baseLogger, mcpLogger } from "../../logger/index.js";
 import type { PingHandler } from "../types/index.js";
+import { errorMessage } from "../../utils/error-helpers.js";
 
 // ============================================================================
 // Constants
@@ -53,7 +54,7 @@ export function setupPingHandler(server: McpServer, onPing?: PingHandler): void 
       try {
         await Promise.resolve(onPing());
       } catch (err) {
-        logger.warn("Custom ping handler error: %s", err instanceof Error ? err.message : String(err));
+        logger.warn("Custom ping handler error: %s", errorMessage(err));
       }
     }
 

@@ -16,7 +16,6 @@ import { unverifiedRef } from "./client-auth.js";
 import { parseClientRedirectUri } from "./http.js";
 import {
   auditLoginRejected,
-  errorMessage,
   formValue,
   loginTransactionKey,
   SIGN_IN_UNKNOWN_TEXT,
@@ -24,6 +23,7 @@ import {
 } from "./sign-in.js";
 import type { RevalidatePrincipal } from "./token-store.js";
 import type { LocalLoginConfig } from "./types.js";
+import { errorMessage } from "../../../utils/error-helpers.js";
 
 const logger = baseLogger.child({ component: "oauth-core" });
 

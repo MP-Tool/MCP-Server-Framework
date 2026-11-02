@@ -20,6 +20,7 @@
 
 import { logger as baseLogger } from "../../logger/index.js";
 import type { ProgressData, ProgressReporter, SendNotificationFn, ProgressToken } from "../types/index.js";
+import { errorMessage } from "../../utils/error-helpers.js";
 
 const logger = baseLogger.child({ component: "progress" });
 
@@ -105,7 +106,7 @@ export function createProgressReporter(
       return true;
     } catch (error) {
       // Progress notifications are best-effort per MCP specification
-      logger.debug(LogMessages.SEND_FAILED, error instanceof Error ? error.message : String(error));
+      logger.debug(LogMessages.SEND_FAILED, errorMessage(error));
       return false;
     }
   };

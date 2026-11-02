@@ -28,6 +28,7 @@ import { dirname, join } from "node:path";
 import { logger as baseLogger } from "../logger.js";
 import { authIdentityKey, authUsername } from "../../utils/auth-identity.js";
 import type { AuthIdentitySource } from "../../utils/auth-identity.js";
+import { errorMessage } from "../../utils/error-helpers.js";
 
 const logger = baseLogger.child({ component: "audit" });
 
@@ -153,10 +154,7 @@ function resolveOptions(): ResolvedAuditLogOptions {
 function noteFailure(err: unknown): void {
   if (failing) return;
   failing = true;
-  logger.warn(
-    "Audit log unavailable — records go to stderr until it recovers: %s",
-    err instanceof Error ? err.message : String(err),
-  );
+  logger.warn("Audit log unavailable — records go to stderr until it recovers: %s", errorMessage(err));
 }
 
 function closeFile(): void {
@@ -255,7 +253,7 @@ function serialize(event: AuditEvent): string {
     return `${JSON.stringify({ ts, ...event })}\n`;
   } catch (err) {
     const { category, action, outcome, requestId, target } = event;
-    const detailError = err instanceof Error ? err.message : String(err);
+    const detailError = errorMessage(err);
     return `${JSON.stringify({ ts, category, action, outcome, requestId, target, detailError })}\n`;
   }
 }

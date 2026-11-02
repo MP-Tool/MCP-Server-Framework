@@ -38,6 +38,7 @@ import { isLocalHost } from "../../../utils/string-helpers.js";
 import { authorizationResponseIssuer } from "./http.js";
 import { ASYMMETRIC_ALGORITHMS, sha256Base64Url, CLOCK_TOLERANCE_SECONDS } from "./oidc-client.js";
 import { ReplayCache } from "./replay-cache.js";
+import { errorMessage } from "../../../utils/error-helpers.js";
 
 // ============================================================================
 // Constants
@@ -257,9 +258,7 @@ export function createDpopVerifier(options: DpopVerifierOptions = {}): DpopVerif
         payload = verified.payload;
         jwk = verified.protectedHeader.jwk as Parameters<typeof calculateJwkThumbprint>[0];
       } catch (error) {
-        throw new InvalidDpopProofError(
-          `The DPoP proof is not valid: ${error instanceof Error ? error.message : "unreadable"}`,
-        );
+        throw new InvalidDpopProofError(`The DPoP proof is not valid: ${errorMessage(error, "unreadable")}`);
       }
 
       // §4.3 (8, 9): made for this method and this URL.

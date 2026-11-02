@@ -17,6 +17,7 @@ import type { AuthContext } from "../auth/index.js";
 import { SESSION_CLOSE_REASONS } from "../session/index.js";
 import type { SessionManager } from "../session/index.js";
 import type { Logger } from "../../logger/index.js";
+import { errorMessage } from "../../utils/error-helpers.js";
 
 /**
  * Build the session's `AuthContext` from the connecting request's verified
@@ -54,6 +55,6 @@ export function isSessionPrincipal(sessionAuth: AuthContext, req: Request): bool
  */
 export function closeSessionOnDisconnect(sessionManager: SessionManager, sessionId: string, logger: Logger): void {
   void sessionManager.close(sessionId, SESSION_CLOSE_REASONS.CLIENT_DISCONNECT).catch((err: unknown) => {
-    logger.warn("Error closing session on client disconnect: %s", err instanceof Error ? err.message : String(err));
+    logger.warn("Error closing session on client disconnect: %s", errorMessage(err));
   });
 }

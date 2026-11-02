@@ -44,6 +44,7 @@ import {
   redeemAuthorizationCode,
 } from "./oauth/oidc-client.js";
 import { GITHUB_ENDPOINTS, GOOGLE_DEFAULT_ISSUER } from "./oauth/presets.js";
+import { errorMessage, toError } from "../../utils/error-helpers.js";
 
 const logger = baseLogger.child({ component: "browser-login" });
 
@@ -173,7 +174,7 @@ function openBrowser(url: string): void {
     const child = spawn(command, args, { detached: true, stdio: "ignore" });
     child.unref();
   } catch (err) {
-    logger.debug("Could not auto-open browser: %s", err instanceof Error ? err.message : String(err));
+    logger.debug("Could not auto-open browser: %s", errorMessage(err));
   }
 }
 
@@ -329,7 +330,7 @@ export function createBrowserOAuthLogin(options?: { readonly flowTimeoutMs?: num
       const claims = await validateIdToken(flow, idToken);
       flow.resolve({ providerToken: idToken, idToken, claims });
     } catch (err) {
-      flow.reject(err instanceof Error ? err : new Error(String(err)));
+      flow.reject(toError(err));
       throw err;
     }
   }
@@ -402,7 +403,7 @@ export function createBrowserOAuthLogin(options?: { readonly flowTimeoutMs?: num
           .catch((err: unknown) => {
             // Log the detail server-side (the CLI where the operator is watching); return a
             // generic page to the browser so upstream error text isn't reflected to the client.
-            logger.warn("Browser login callback failed: %s", err instanceof Error ? err.message : String(err));
+            logger.warn("Browser login callback failed: %s", errorMessage(err));
             res
               .status(400)
               .send(

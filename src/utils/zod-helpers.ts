@@ -15,6 +15,7 @@ import { z } from "zod";
 import type { ZodError } from "zod";
 import { splitCommaSeparated, parseByteSize, parseDuration } from "./string-helpers.js";
 import { lookupEnvBoolean } from "./env-helpers.js";
+import { errorMessage } from "./error-helpers.js";
 
 // ============================================================================
 // Boolean Coercion
@@ -166,7 +167,7 @@ export function byteSizeSchema(defaultValue: string) {
         // flows through the same ConfigurationError taxonomy as every other schema field.
         ctx.addIssue({
           code: "custom",
-          message: err instanceof Error ? err.message : "invalid byte size",
+          message: errorMessage(err, "invalid byte size"),
         });
         return z.NEVER;
       }
@@ -204,7 +205,7 @@ export function durationSchema(defaultValue: string) {
       } catch (err) {
         // Surface as a Zod issue (→ ZodError) instead of a bare Error, so an invalid value
         // flows through the same ConfigurationError taxonomy as every other schema field.
-        ctx.addIssue({ code: "custom", message: err instanceof Error ? err.message : "invalid duration" });
+        ctx.addIssue({ code: "custom", message: errorMessage(err, "invalid duration") });
         return z.NEVER;
       }
     })

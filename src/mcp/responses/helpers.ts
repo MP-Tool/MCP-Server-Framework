@@ -21,6 +21,7 @@ import type {
   ResourceLinkSpec,
   ResponseOptions,
 } from "../types/index.js";
+import { errorMessage } from "../../utils/error-helpers.js";
 
 // ============================================================================
 // Internal Helpers
@@ -126,7 +127,7 @@ export function json(data: unknown, options?: JsonResponseOptions): CallToolResu
   try {
     serialized = JSON.stringify(data, null, indent);
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "JSON serialization failed";
+    const msg = errorMessage(err, "JSON serialization failed");
     return error(`Failed to serialize response as JSON: ${msg}`, options);
   }
 
@@ -197,7 +198,7 @@ export function structured<T>(data: T, options?: StructuredResponseOptions): Str
     try {
       displayText = JSON.stringify(data, null, indent);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "JSON serialization failed";
+      const msg = errorMessage(err, "JSON serialization failed");
       return error(`Failed to serialize structured response: ${msg}`, options);
     }
   }

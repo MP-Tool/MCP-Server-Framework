@@ -38,6 +38,7 @@ import { markConfigInitialized } from "./init-state.js";
 import { addStartupWarning } from "./startup-messages.js";
 import { ConfigurationError } from "../errors/categories/validation.js";
 import { setErrorNodeEnv } from "../errors/core/base.js";
+import { errorMessage } from "../utils/error-helpers.js";
 // ============================================================================
 // Deferred Logger (injected after logger initialization)
 // ============================================================================
@@ -262,7 +263,7 @@ function parseSources(
     clearRegisteredSectionData();
     reportIgnoredConfigFile(
       fileResult.sourcePath,
-      error instanceof ConfigurationError ? error.findings : [error instanceof Error ? error.message : String(error)],
+      error instanceof ConfigurationError ? error.findings : [errorMessage(error)],
     );
     return { config, file: undefined };
   }

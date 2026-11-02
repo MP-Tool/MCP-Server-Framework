@@ -27,6 +27,7 @@ import {
   type ServerStats,
 } from "./core/index.js";
 import { logger as baseLogger } from "../logger/index.js";
+import { errorMessage } from "../utils/error-helpers.js";
 
 const logger = baseLogger.child({
   component: TELEMETRY_LOG_COMPONENTS.METRICS,
@@ -100,7 +101,7 @@ class ServerMetricsManager implements ServerMetrics {
         this.otelInitialized = true;
       })
       .catch((error: unknown) => {
-        const reason = error instanceof Error ? error.message : String(error);
+        const reason = errorMessage(error);
         logger.warn("OTEL metrics initialization failed: %s (in-memory metrics still active)", reason);
       });
   }
@@ -229,7 +230,7 @@ class ServerMetricsManager implements ServerMetrics {
       this.instruments.requestDuration?.record(durationMs, attributes);
     } catch (error) {
       /* v8 ignore next 3 - OTEL error handling */
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       logger.warn(LogMessages.METRIC_REQUEST_FAILED, message);
     }
   }
@@ -258,7 +259,7 @@ class ServerMetricsManager implements ServerMetrics {
       });
     } catch (error) {
       /* v8 ignore next 3 - OTEL error handling */
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       logger.warn(LogMessages.METRIC_SESSION_FAILED, message);
     }
   }
@@ -276,7 +277,7 @@ class ServerMetricsManager implements ServerMetrics {
       });
     } catch (error) {
       /* v8 ignore next 3 - OTEL error handling */
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       logger.warn(LogMessages.METRIC_CONNECTION_STATE_FAILED, message);
     }
   }
@@ -292,7 +293,7 @@ class ServerMetricsManager implements ServerMetrics {
       });
     } catch (error) {
       /* v8 ignore next 3 - OTEL error handling */
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       logger.warn(LogMessages.METRIC_ERROR_FAILED, message);
     }
   }

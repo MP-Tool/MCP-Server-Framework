@@ -26,6 +26,7 @@ import { logger as baseLogger } from "../../logger/index.js";
 import type { ClientMetadataPolicy, OAuthProviderConfig, RegisteredClient } from "./oauth/index.js";
 import { MIN_CLIENT_SECRET_LENGTH } from "./oauth/client-credentials.js";
 import { parsePublicKeys, type PublicJwk } from "./oauth/client-keys.js";
+import { errorMessage } from "../../utils/error-helpers.js";
 
 const logger = baseLogger.child({ component: "auth-config" });
 
@@ -254,7 +255,7 @@ export function toRegisteredClients(
         logger.error(
           'Auth client "%s" has no usable public key (public_key / public_key_file): %s — client disabled',
           id,
-          error instanceof Error ? error.message : String(error),
+          errorMessage(error),
         );
         continue;
       }

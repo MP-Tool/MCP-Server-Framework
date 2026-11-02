@@ -83,6 +83,7 @@ import {
   frameworkDiagLogger,
 } from "./core/index.js";
 import type { TelemetryConfig } from "./core/index.js";
+import { errorMessage } from "../utils/error-helpers.js";
 
 /**
  * Lazily loaded OTEL modules. Populated by {@link loadOtelModules} on
@@ -278,7 +279,7 @@ export async function initializeTelemetry(onBeforeInit?: () => void): Promise<bo
   try {
     otel = await loadOtelModules();
   } catch (error: unknown) {
-    const reason = error instanceof Error ? error.message : String(error);
+    const reason = errorMessage(error);
     logger.warn(SdkLogMessages.INIT_PACKAGES_MISSING, reason);
     return false;
   }
@@ -428,8 +429,7 @@ export async function shutdownTelemetry(): Promise<void> {
     prometheusExporter = null;
     logger.info(SdkLogMessages.SHUTDOWN_SUCCESS);
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : String(error);
-    logger.error(SdkLogMessages.SHUTDOWN_ERROR, errorMessage);
+    logger.error(SdkLogMessages.SHUTDOWN_ERROR, errorMessage(error));
     throw error;
   }
 }

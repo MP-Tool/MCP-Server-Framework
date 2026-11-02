@@ -25,6 +25,7 @@ import { TRANSPORT_LOG_COMPONENTS, MCP_HEADERS, SESSION_ID_QUERY_PARAMS } from "
 import { startSseKeepalive } from "../sse-keepalive.js";
 import type { TransportRequestHandler } from "./transport.js";
 import { sendError, shortId } from "./transport.js";
+import { errorMessage } from "../../../utils/error-helpers.js";
 
 const logger = baseLogger.child({
   component: TRANSPORT_LOG_COMPONENTS.STREAMABLE_HTTP,
@@ -254,10 +255,7 @@ export class StatefulHandler implements TransportRequestHandler {
           if (!session) {
             logger.warn(LogMessages.SESSION_CAPACITY_REACHED, shortId(sessionId));
             void transport.close().catch((err: unknown) => {
-              logger.warn(
-                "Failed to close transport after capacity rejection: %s",
-                err instanceof Error ? err.message : String(err),
-              );
+              logger.warn("Failed to close transport after capacity rejection: %s", errorMessage(err));
             });
           }
         },

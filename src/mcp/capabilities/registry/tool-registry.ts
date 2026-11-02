@@ -34,6 +34,7 @@ import { enforceScopeOrThrow, scopeSubject } from "./scope-enforcement.js";
 import { authUsername } from "../../../utils/auth-identity.js";
 import { runWithToolContext } from "../../current-tool-context.js";
 import { auditActor, logAuditEvent } from "../../../logger/audit/index.js";
+import { errorMessage } from "../../../utils/error-helpers.js";
 
 // ============================================================================
 // Constants
@@ -508,7 +509,7 @@ export class ToolRegistry extends BaseRegistry<ToolDefinition> implements ToolPr
     }
     // Thrown protocol errors bypass the result-scrub boundary — scrub the
     // wrapped message too, since upstream errors can embed API responses.
-    const wrapped = `Error executing ${tool.name}: ${error instanceof Error ? error.message : String(error)}`;
+    const wrapped = `Error executing ${tool.name}: ${errorMessage(error)}`;
     return new McpError(ErrorCode.InternalError, resultScrubber ? resultScrubber.scrub(wrapped) : wrapped);
   }
 

@@ -16,6 +16,7 @@ import { FileWriter } from "./writers/file-writer.js";
 import { SecretScrubber } from "../utils/scrubbing/secret-scrubber.js";
 import { InjectionGuard } from "./injection-guard.js";
 import { MAX_CHILD_LOGGER_CACHE_SIZE } from "./core/constants.js";
+import { errorMessage } from "../utils/error-helpers.js";
 
 // ============================================================================
 // Configuration Types
@@ -248,7 +249,7 @@ export class LoggerResources {
     for (const result of results) {
       if (result.status === "rejected") {
         // Use stderr directly — the logger itself is being closed
-        const reason = result.reason instanceof Error ? result.reason.message : String(result.reason);
+        const reason = errorMessage(result.reason);
         process.stderr.write(`[logger] Writer close failed: ${reason}\n`);
       }
     }

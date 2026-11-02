@@ -36,6 +36,7 @@ import {
   EXTENSION_FORMAT_MAP,
 } from "./schema.js";
 import type { ConfigFileData, ConfigFileFormat, ConfigFileResult } from "./schema.js";
+import { errorMessage } from "../../utils/error-helpers.js";
 
 // ============================================================================
 // Loader (Public API)
@@ -182,7 +183,7 @@ function validateConfigFile(filePath: string): ValidatedConfigFile | InvalidConf
       consumerSections,
     };
   } catch (error) {
-    return { findings: [error instanceof Error ? error.message : String(error)], setsSecuritySections };
+    return { findings: [errorMessage(error)], setsSecuritySections };
   }
 }
 
@@ -193,7 +194,7 @@ function validateConfigFile(filePath: string): ValidatedConfigFile | InvalidConf
  */
 function describeParseFailure(error: unknown): string {
   const cause = error instanceof ConfigurationError && error.cause instanceof Error ? error.cause : error;
-  const message = cause instanceof Error ? cause.message : String(cause);
+  const message = errorMessage(cause);
   return message.includes("is not valid JSON") ? "Not valid JSON" : (message.split("\n", 1)[0] ?? message);
 }
 

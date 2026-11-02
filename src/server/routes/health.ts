@@ -47,6 +47,7 @@ const logger = baseLogger.child({ component: LOG_COMPONENT });
 // ============================================================================
 
 import { ReadinessStatus, type ReadinessStatusValue } from "./readiness-status.js";
+import { errorMessage } from "../../utils/error-helpers.js";
 export { ReadinessStatus, type ReadinessStatusValue } from "./readiness-status.js";
 
 /**
@@ -224,7 +225,7 @@ export function createHealthRouter(options: HealthRouterOptions): Router {
         // ports, or credentials. The detail is logged server-side (below); the client sees
         // only a generic reason.
         reason = `${serviceLabel} readiness check failed`;
-        readinessCheckError = err instanceof Error ? err.message : String(err);
+        readinessCheckError = errorMessage(err);
       } finally {
         clearTimeout(timeoutTimer);
       }

@@ -36,6 +36,7 @@ import { flushStartupMessages } from "../config/startup-messages.js";
 import { isFullOAuthProvider } from "./auth/types.js";
 import { getDynamicResourceRegistry } from "../mcp/capabilities/resources/index.js";
 import { initializeAuditLog, resolveAuditFilePath } from "../logger/audit/index.js";
+import { errorMessage, toError } from "../utils/error-helpers.js";
 
 // ============================================================================
 // Constants
@@ -289,7 +290,7 @@ export class McpServerInstance implements ServerInstance {
       logger.info(RuntimeLogMessages.SERVER_STARTED, this.options.name, this.options.version, this.transportMode);
     } catch (error) {
       this.transitionState("error");
-      const err = error instanceof Error ? error : new Error(String(error));
+      const err = toError(error);
       logger.error(RuntimeLogMessages.SERVER_START_FAILED, err.message);
 
       // Remove signal handlers so they don't trigger on a failed server
@@ -345,11 +346,7 @@ export class McpServerInstance implements ServerInstance {
       try {
         await fn();
       } catch (error) {
-        logger.warn(
-          RuntimeLogMessages.SHUTDOWN_STEP_FAILED,
-          step,
-          error instanceof Error ? error.message : String(error),
-        );
+        logger.warn(RuntimeLogMessages.SHUTDOWN_STEP_FAILED, step, errorMessage(error));
       }
     };
 
@@ -382,7 +379,7 @@ export class McpServerInstance implements ServerInstance {
       await Logger.closeStreams();
     } catch (error) {
       // Streams already closed or failed — nothing more we can log reliably.
-      console.error("[server] Logger.closeStreams() failed:", error instanceof Error ? error.message : String(error));
+      console.error("[server] Logger.closeStreams() failed:", errorMessage(error));
     }
   }
 
@@ -406,7 +403,7 @@ export class McpServerInstance implements ServerInstance {
       try {
         getDynamicResourceRegistry().unregisterBySession(sessionId);
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
+        const msg = errorMessage(err);
         logger.warn("Dynamic resource cleanup failed for session %s: %s", sessionId, msg);
       }
       if (userOnDisconnected) {
@@ -558,7 +555,7 @@ export class McpServerInstance implements ServerInstance {
             process.exit(0);
           })
           .catch((err: unknown) => {
-            const reason = err instanceof Error ? err.message : String(err);
+            const reason = errorMessage(err);
             logger.error(RuntimeLogMessages.SHUTDOWN_FAILED, reason);
             process.exit(1);
           });
@@ -584,7 +581,7 @@ export class McpServerInstance implements ServerInstance {
       if (this.shutdownInProgress) return;
       this.shutdownInProgress = true;
 
-      const reason = error instanceof Error ? error.message : String(error);
+      const reason = errorMessage(error);
       logger.error(logMessage, reason);
 
       void this.gracefulStop(shutdownConfig).finally(() => {
@@ -702,7 +699,7 @@ export class McpServerInstance implements ServerInstance {
     try {
       await fn();
     } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
+      const msg = errorMessage(error);
       logger.warn(RuntimeLogMessages.LIFECYCLE_HOOK_ERROR, name, msg);
     }
   }

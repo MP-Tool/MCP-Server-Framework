@@ -71,6 +71,7 @@ import type { SessionFactory } from "../transport/types.js";
 import type { StreamableHttpTransportOptions } from "../transport/streamable-http/index.js";
 import type { ReadinessConfig } from "../server-options.js";
 import type { EventStore } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { errorMessage } from "../../utils/error-helpers.js";
 
 const logger = baseLogger.child({
   component: TRANSPORT_LOG_COMPONENTS.HTTP_SERVER,
@@ -462,7 +463,7 @@ function createClientAutoRegistration(
       }
     } catch (err) {
       // Non-fatal — let the SDK handler deal with the original request
-      logger.debug("Client auto-registration failed: %s", err instanceof Error ? err.message : "unknown error");
+      logger.debug("Client auto-registration failed: %s", errorMessage(err, "unknown error"));
     }
     next();
   };

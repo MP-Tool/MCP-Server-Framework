@@ -32,6 +32,7 @@ import { publicKeysOf, type PublicJwk } from "./client-keys.js";
 import { parseClientRedirectUri } from "./http.js";
 import { fetchPublicJson, type FetchedJson } from "./public-fetch.js";
 import { BoundedMap } from "./state.js";
+import { errorMessage } from "../../../utils/error-helpers.js";
 
 const logger = baseLogger.child({ component: "oauth-client-metadata" });
 
@@ -359,7 +360,7 @@ export function createClientMetadataResolver(options: ClientMetadataOptions = {}
       });
       return client;
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
+      const reason = errorMessage(error);
       const unreachable = couldNotBeReached(error);
       if (held && unreachable) {
         logger.debug(
@@ -439,11 +440,7 @@ export function createClientMetadataResolver(options: ClientMetadataOptions = {}
         if (entry) entry.keys = keys;
         return keys;
       } catch (error) {
-        logger.warn(
-          "Key set of client %s not accepted: %s",
-          clientId.slice(0, 200),
-          error instanceof Error ? error.message : String(error),
-        );
+        logger.warn("Key set of client %s not accepted: %s", clientId.slice(0, 200), errorMessage(error));
         return undefined;
       }
     },

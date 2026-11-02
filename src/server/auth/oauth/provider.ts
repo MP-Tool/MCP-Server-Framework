@@ -56,6 +56,7 @@ import { createIdTokenVerifier, selectTokenEndpointAuth } from "./oidc-client.js
 import { withOrigin } from "./http.js";
 import { stripTrailingSlashes } from "../../../utils/string-helpers.js";
 import { logger as baseLogger } from "../../../logger/index.js";
+import { errorMessage } from "../../../utils/error-helpers.js";
 
 // Re-export the public engine types so consumers import everything from the factory module.
 export { LoginDeniedError } from "./core.js";
@@ -420,7 +421,7 @@ export async function createOAuthProvider(
       logger.warn(
         'Sign-in provider "%s" is not usable yet (%s) — signing in through it will work once it is',
         provider.name,
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error),
       );
     });
   }

@@ -124,11 +124,6 @@ export function formValue(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
-/** The message of whatever was thrown. */
-export function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /** What a person reads when a form does not belong to a pending sign-in. */
 export const SIGN_IN_UNKNOWN_TEXT = "This sign-in request is unknown or has expired. Start again from your MCP client.";
 

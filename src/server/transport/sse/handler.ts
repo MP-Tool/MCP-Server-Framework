@@ -21,6 +21,7 @@ import { SESSION_CLOSE_REASONS } from "../../session/index.js";
 import type { SessionManager } from "../../session/index.js";
 import { buildSessionAuth, closeSessionOnDisconnect, isSessionPrincipal } from "../session-wiring.js";
 import { logSecurityEvent } from "../../middleware/logging.js";
+import { errorMessage } from "../../../utils/error-helpers.js";
 
 const logger = baseLogger.child({ component: TRANSPORT_LOG_COMPONENTS.SSE });
 
@@ -147,10 +148,7 @@ export class SseRequestHandler {
       mcpSession.sdk.connect(transport).catch((err: unknown) => {
         logger.error(LogMessages.SESSION_CONNECTION_ERROR, sessionId, err);
         void this.sessionManager.close(sessionId, SESSION_CLOSE_REASONS.ERROR).catch((closeErr: unknown) => {
-          logger.warn(
-            "Error closing session after connection failure: %s",
-            closeErr instanceof Error ? closeErr.message : String(closeErr),
-          );
+          logger.warn("Error closing session after connection failure: %s", errorMessage(closeErr));
         });
       });
 

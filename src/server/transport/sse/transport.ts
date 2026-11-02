@@ -32,6 +32,7 @@ import {
 import { logger as baseLogger } from "../../../logger/index.js";
 import { TRANSPORT_LOG_COMPONENTS, SSE_EVENTS, SESSION_ID_DISPLAY_LENGTH } from "../constants.js";
 import { startSseKeepalive } from "../sse-keepalive.js";
+import { toError } from "../../../utils/error-helpers.js";
 
 /**
  * Response object that may have a flush method added by middleware.
@@ -205,7 +206,7 @@ export class SseTransport implements Transport {
         res.status(HttpStatus.NO_CONTENT).end();
       }
     } catch (error) {
-      const err = error instanceof Error ? error : new Error(String(error));
+      const err = toError(error);
       logger.error(
         LogMessages.MESSAGE_PROCESSING_ERROR,
         this._sessionId.substring(0, SESSION_ID_DISPLAY_LENGTH),

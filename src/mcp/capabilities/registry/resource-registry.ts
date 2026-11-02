@@ -36,6 +36,7 @@ import type { ScopeCheckRequest, SdkAuthInfo } from "./scope-enforcement.js";
 import { formatZodIssues } from "../../../utils/zod-helpers.js";
 import { logger as baseLogger } from "../../../logger/index.js";
 import type { Logger } from "../../../logger/index.js";
+import { errorMessage } from "../../../utils/error-helpers.js";
 
 const logger = baseLogger.child({ component: "resource-registry" });
 
@@ -406,7 +407,7 @@ export class ResourceRegistry implements ResourceProvider {
           const raw = await resource.read(ResourceRegistry.buildResourceContext(extra));
           return ResourceRegistry.emitResourceContents(resource.uri, raw, resource.mimeType, resultScrubber);
         } catch (error) {
-          const msg = error instanceof Error ? error.message : String(error);
+          const msg = errorMessage(error);
           logger.error(SdkBindingMessages.RESOURCE_READ_ERROR, resource.uri, msg);
           throw scrubThrownError(error, resultScrubber);
         }
@@ -460,7 +461,7 @@ export class ResourceRegistry implements ResourceProvider {
 
           return ResourceRegistry.emitResourceContents(uri, raw, template.mimeType, resultScrubber);
         } catch (error) {
-          const msg = error instanceof Error ? error.message : String(error);
+          const msg = errorMessage(error);
           logger.error(SdkBindingMessages.TEMPLATE_READ_ERROR, template.uriTemplate, msg);
           throw scrubThrownError(error, resultScrubber);
         }
@@ -517,7 +518,7 @@ export class ResourceRegistry implements ResourceProvider {
                 })),
               };
             } catch (error) {
-              const msg = error instanceof Error ? error.message : String(error);
+              const msg = errorMessage(error);
               logger.error(SdkBindingMessages.TEMPLATE_LIST_FAILED, template.uriTemplate, msg);
               return { resources: [] };
             }
@@ -595,11 +596,7 @@ export class ResourceRegistry implements ResourceProvider {
           const result = await complete(variable, value);
           return result.values;
         } catch (error) {
-          logger.warn(
-            "Completion callback failed for variable '%s': %s",
-            variable,
-            error instanceof Error ? error.message : String(error),
-          );
+          logger.warn("Completion callback failed for variable '%s': %s", variable, errorMessage(error));
           return [];
         }
       };

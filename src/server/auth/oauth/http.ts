@@ -7,6 +7,7 @@
 import { InvalidGrantError, ServerError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import { getFrameworkConfig } from "../../../config/index.js";
 import { isLocalHost } from "../../../utils/string-helpers.js";
+import { errorMessage } from "../../../utils/error-helpers.js";
 
 /**
  * SDK switch that permits OAuth over plain HTTP on a non-loopback address. The SDK reads it
@@ -197,7 +198,7 @@ export async function fetchToken(
       signal: AbortSignal.timeout(OAUTH_FETCH_TIMEOUT_MS),
     });
   } catch (err) {
-    throw new Error(`Token request to ${tokenUrl} failed: ${err instanceof Error ? err.message : "network error"}`, {
+    throw new Error(`Token request to ${tokenUrl} failed: ${errorMessage(err, "network error")}`, {
       cause: err,
     });
   }

@@ -18,6 +18,7 @@ import type { TransportType } from "../transport/transport-context.js";
 import type { Session, ReadonlySession, SessionCloseReason, CreateSessionOptions } from "./session.js";
 import { createSession, SESSION_STATES, SESSION_CLOSE_REASONS } from "./session.js";
 import type { SessionStore, SessionStats } from "./session-store.js";
+import { errorMessage } from "../../utils/error-helpers.js";
 
 // ============================================================================
 // Constants
@@ -317,7 +318,7 @@ export class InMemorySessionStore implements SessionStore {
       if (session.state === SESSION_STATES.ACTIVE) {
         // Delegate to McpSession which checks subscription state
         session.mcpSession.sendResourceUpdated(uri).catch((error: unknown) => {
-          logger.warn("Error sending resource updated to session %s: %s", session.id, String(error));
+          logger.warn("Error sending resource updated to session %s: %s", session.id, errorMessage(error));
         });
       }
     }
@@ -344,11 +345,11 @@ export class InMemorySessionStore implements SessionStore {
           const result = action(session.mcpSession.sdk);
           if (result instanceof Promise) {
             result.catch((error: unknown) => {
-              logger.warn("Error broadcasting to session %s: %s", session.id, String(error));
+              logger.warn("Error broadcasting to session %s: %s", session.id, errorMessage(error));
             });
           }
         } catch (error) {
-          logger.warn("Error broadcasting to session %s: %s", session.id, String(error));
+          logger.warn("Error broadcasting to session %s: %s", session.id, errorMessage(error));
         }
       }
     }
