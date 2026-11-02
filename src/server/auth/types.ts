@@ -12,9 +12,11 @@
  * @module server/auth/types
  */
 
+import type { IncomingHttpHeaders } from "node:http";
 import type { OAuthServerProvider } from "@modelcontextprotocol/sdk/server/auth/provider.js";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import type { RequestHandler } from "express";
+import type { DpopVerifier } from "./oauth/dpop.js";
 
 // Re-export SDK types for consumer convenience
 export type { OAuthServerProvider, AuthInfo };
@@ -85,6 +87,79 @@ export type AuthProvider = OAuthServerProvider | TokenVerifier;
  */
 export function isFullOAuthProvider(provider: AuthProvider): provider is OAuthServerProvider {
   return "clientsStore" in provider;
+}
+
+// ============================================================================
+// Request Authenticator (Extension Point)
+// ============================================================================
+
+/**
+ * Authenticates a request from credentials it carries in its headers — an alternative to
+ * an OAuth access token for clients that can only send static headers (e.g. an API key).
+ *
+ * Authenticators are consulted only for requests **without** an `Authorization: Bearer`
+ * token; a request that presents a token is always decided by the token path. A request
+ * that no authenticator recognises falls through to the regular bearer challenge (401).
+ *
+ * @example
+ * ```typescript
+ * const apiKeyHeader: RequestAuthenticator = {
+ *   name: 'api-key',
+ *   matches: (headers) => typeof headers['x-api-key'] === 'string',
+ *   authenticate: async (headers) => {
+ *     const user = await lookupApiKey(headers['x-api-key'] as string);
+ *     return user ? { token: '', clientId: user.id, scopes: user.scopes } : null;
+ *   },
+ * };
+ * ```
+ */
+export interface RequestAuthenticator {
+  /** Short name of the scheme, used in logs and audit entries (e.g. `"api-key"`). */
+  readonly name: string;
+  /**
+   * Whether the request carries a credential of this scheme. Must be cheap and must not
+   * verify anything — it only decides whether {@link authenticate} is responsible. A request
+   * no authenticator matches gets the regular bearer challenge.
+   */
+  matches(headers: IncomingHttpHeaders): boolean;
+  /**
+   * Verify the credential of a request that {@link matches}.
+   *
+   * @returns {@link AuthInfo} when the credential is valid, `null` when it is not (the
+   *   request is rejected with 401 and counted against the client's failure budget).
+   *   Throwing is treated as a server error.
+   */
+  authenticate(headers: IncomingHttpHeaders): Promise<AuthInfo | null>;
+}
+
+// ============================================================================
+// Authorization Server Features
+// ============================================================================
+
+/**
+ * Client authentication with a key (`private_key_jwt`, RFC 7523) at the token and
+ * revocation endpoints.
+ */
+export interface ClientAssertionSupport {
+  /** Authenticates a request that carries a client assertion; mounted in front of both endpoints. */
+  readonly handler: RequestHandler;
+  /** Signature algorithms accepted on a client assertion — announced in the server metadata. */
+  readonly signingAlgorithms: readonly string[];
+}
+
+/** DPoP (RFC 9449): access tokens bound to a key of the client. */
+export interface DpopSupport {
+  /**
+   * Validates DPoP proofs. With it the protected endpoints accept `Authorization: DPoP` and
+   * refuse a bound token presented as a bearer token.
+   */
+  readonly verifier: DpopVerifier;
+  /**
+   * Validates the proof of a token request and makes its key known to the provider issuing
+   * the tokens; mounted in front of the token endpoint. Present when the authorization
+   * server is this framework's own.
+   */
+  readonly tokenHandler?: RequestHandler | undefined;
 }
 
 // ============================================================================
@@ -243,10 +318,73 @@ export interface AuthOptions {
   readonly callbackHandler?: RequestHandler;
 
   /**
+   * Express handler that starts a sign-in at an upstream provider (`POST /authorize/upstream`).
+   *
+   * Provided by {@link createOAuthProvider} (as `upstreamLoginHandler`) when providers are
+   * configured. Mounted only alongside a full OAuth provider.
+   */
+  readonly upstreamLoginHandler?: RequestHandler;
+
+  /**
    * Express handler for the local username/password login route (`POST /authorize/local`).
    *
    * Provided by {@link createOAuthProvider} (as `localLoginHandler`) when a `localLogin`
    * verifier is configured. Mounted only alongside a full OAuth provider.
    */
   readonly localLoginHandler?: RequestHandler;
+
+  /**
+   * Express handler for the OAuth `client_credentials` grant on `POST /token`.
+   *
+   * Provided by {@link createOAuthProvider} (as `clientCredentialsHandler`) when
+   * `clientCredentials` is configured. Mounted in front of the standard token handler, and
+   * `client_credentials` is then announced in the authorization server metadata. Only
+   * effective when a full OAuth provider is configured.
+   */
+  readonly clientCredentialsHandler?: RequestHandler;
+
+  /**
+   * Express handler that lets a machine client revoke a token it was issued with the
+   * `client_credentials` grant (`POST /revoke`).
+   *
+   * Provided by {@link createOAuthProvider} (as `clientCredentialsRevocationHandler`) when
+   * `clientCredentials` is configured. Mounted in front of the standard revocation handler,
+   * which only knows the clients of the authorization-code flow.
+   */
+  readonly clientCredentialsRevocationHandler?: RequestHandler;
+
+  /**
+   * Client authentication with a key (`private_key_jwt`) at the token and revocation
+   * endpoints. Provided by {@link createOAuthProvider} as part of `authOptions`.
+   */
+  readonly clientAssertion?: ClientAssertionSupport;
+
+  /**
+   * Whether the authorization server accepts clients that identify themselves by URL
+   * (Client ID Metadata Documents) — announced in the server metadata, which is what makes
+   * clients use it. Provided by {@link createOAuthProvider} as part of `authOptions`.
+   */
+  readonly clientIdMetadataDocuments?: boolean;
+
+  /**
+   * DPoP (RFC 9449). Provided by {@link createOAuthProvider} as part of `authOptions`; with
+   * a token verifier of your own, pass a verifier from `createDpopVerifier()` and return the
+   * key a token is bound to as `cnf.jkt` (see `SenderConstrainedAuthInfo`).
+   */
+  readonly dpop?: DpopSupport;
+
+  /**
+   * Scopes this server works with, announced as `scopes_supported` in the authorization
+   * server metadata (RFC 8414) and the protected resource metadata (RFC 9728). MCP clients
+   * request these when the 401 challenge names none. Defaults to {@link requiredScopes}.
+   */
+  readonly scopesSupported?: readonly string[];
+
+  /**
+   * Additional, non-OAuth ways to authenticate a request from its headers (e.g. an API key).
+   *
+   * Off unless set. Consulted only when the request carries no `Authorization: Bearer`
+   * token, in order; see {@link RequestAuthenticator}. Applies to the MCP transport routes.
+   */
+  readonly requestAuthenticators?: readonly RequestAuthenticator[];
 }

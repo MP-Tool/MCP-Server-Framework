@@ -76,7 +76,12 @@ export { resolveTrustProxy, TRUST_PROXY_KEYWORDS } from "./trust-proxy.js";
  * enforcement, via an OAuth provider or token verifier. Sets `req.auth` on success.
  */
 export { createAuthMiddleware, extractBearerToken } from "./auth-middleware.js";
-export type { AuthMiddlewareOptions, AuthTokenSource, AuthEnforcement } from "./auth-middleware.js";
+export type {
+  AuthMiddlewareOptions,
+  AuthTokenSource,
+  AuthEnforcement,
+  DpopResourceOptions,
+} from "./auth-middleware.js";
 
 // ===== Security Logging Utilities =====
 

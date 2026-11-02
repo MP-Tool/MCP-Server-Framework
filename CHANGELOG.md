@@ -34,6 +34,9 @@ here when you upgrade from 1.2.
   `MCP_AUTH_REDIRECT_SCHEMES` or `[auth].redirect_schemes`. Script and local-file schemes are always refused.
 - **Client ID Metadata Documents**: a client can identify itself by an HTTPS URL, as MCP specifies. The document is fetched
   through the SSRF-safe path. On by default; `MCP_AUTH_CLIENT_METADATA=false` switches it off.
+- **Header credentials**: `AuthOptions.requestAuthenticators` lets a server accept credentials such as an API key in a
+  header of its own, with failed attempts counted against a per-client budget.
+- The auth middleware verifies DPoP proofs, so a token bound to a key is useless without that key.
 
 ### Security
 
