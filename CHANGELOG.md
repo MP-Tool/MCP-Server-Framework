@@ -242,6 +242,7 @@ here when you upgrade from 1.2.
 - Startup warnings and errors share one buffer and are replayed in the order they occurred.
 - Audit records build their actor in one place, `auditActor()`, and one principal resolves to one id through
   `authIdentityKey()`, instead of four hand-written literals.
+- The auth middleware's ways to authenticate share one ending (`completeAuth`), one challenge builder and one header reader.
 
 ### Dependencies
 

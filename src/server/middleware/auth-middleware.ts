@@ -140,6 +140,16 @@ export interface AuthMiddlewareOptions {
   readonly dpop?: DpopResourceOptions | undefined;
 }
 
+/** Chooses the Protected Resource Metadata URL announced to a request (RFC 9728). */
+type MetadataUrlFor = (req: Request) => string | undefined;
+
+/** What every way to authenticate shares. */
+interface AuthFlow {
+  readonly scopeList: string[] | undefined;
+  readonly resourceMetadataUrl: MetadataUrlFor;
+  readonly onAuthenticated: AuthMiddlewareOptions["onAuthenticated"];
+}
+
 /** What the middleware needs to check DPoP proofs. */
 export interface DpopResourceOptions {
   /** Validates the proofs — the same verifier the token endpoint uses, when both are in one server. */
@@ -163,9 +173,17 @@ export interface DpopResourceOptions {
  * @returns The token if the header is a well-formed `Bearer <token>`, else `undefined`
  */
 export function extractBearerToken(authHeader: string | undefined): string | undefined {
-  if (!authHeader) return undefined;
-  const match = /^Bearer\s+(\S+)$/i.exec(authHeader);
-  return match ? match[1] : undefined;
+  return schemeToken(authHeader, /^Bearer\s+(\S+)$/i);
+}
+
+/** The token of a well-formed `Authorization` header in the scheme the pattern describes. */
+function schemeToken(authHeader: string | undefined, pattern: RegExp): string | undefined {
+  return authHeader ? pattern.exec(authHeader)?.[1] : undefined;
+}
+
+/** The `Authorization` header, unless it was sent more than once. */
+function authorizationHeader(req: Request): string | undefined {
+  return typeof req.headers.authorization === "string" ? req.headers.authorization : undefined;
 }
 
 /** The minimal verifier shape the token paths work with. */
@@ -198,15 +216,7 @@ function toBearerVerifier(provider: AuthProvider): AccessTokenVerifier {
 
 /** Extracts the token of an `Authorization: DPoP <token>` header (RFC 9449 §7.1). */
 function extractDpopToken(authHeader: string | undefined): string | undefined {
-  if (!authHeader) return undefined;
-  const match = /^DPoP\s+(\S+)$/i.exec(authHeader);
-  return match ? match[1] : undefined;
-}
-
-/** Returns the required scopes missing from the token (empty if none required or all present). */
-function missingScopes(authInfo: AuthInfo, scopeList: readonly string[] | undefined): string[] {
-  if (!scopeList || scopeList.length === 0) return [];
-  return scopeList.filter((s) => !authInfo.scopes.includes(s));
+  return schemeToken(authHeader, /^DPoP\s+(\S+)$/i);
 }
 
 /**
@@ -227,6 +237,42 @@ async function applyOnAuthenticated(
   return authInfo;
 }
 
+/**
+ * The last steps of every way to authenticate: the required scopes, then the hook.
+ *
+ * @returns Why the token falls short, or `undefined` once `req.auth` is set
+ */
+async function completeAuth(req: Request, authInfo: AuthInfo, flow: AuthFlow): Promise<string | undefined> {
+  const missing = flow.scopeList?.filter((scope) => !authInfo.scopes.includes(scope)) ?? [];
+  if (missing.length > 0) return `Missing required scopes: ${missing.join(", ")}`;
+  req.auth = await applyOnAuthenticated(authInfo, flow.onAuthenticated);
+  return undefined;
+}
+
+/**
+ * A challenge for a refused request (RFC 7235 requires one on every 401), built like the SDK's
+ * bearer challenge so all paths answer a client the same way.
+ */
+function buildChallenge(
+  req: Request,
+  flow: AuthFlow,
+  scheme: string,
+  error: string,
+  description: string,
+  extra = "",
+): string {
+  const metadata = flow.resourceMetadataUrl(req);
+  return (
+    `${scheme} error="${error}", error_description="${description.replace(/["\\]/g, "'")}"${extra}` +
+    (flow.scopeList && flow.scopeList.length > 0 ? `, scope="${flow.scopeList.join(" ")}"` : "") +
+    (metadata ? `, resource_metadata="${metadata}"` : "")
+  );
+}
+
+function logAuthRejection(req: Request, status: number): void {
+  logSecurityEvent(`Auth rejected: ${status}`, { method: req.method, path: req.path, statusCode: status });
+}
+
 // ============================================================================
 // Factory
 // ============================================================================
@@ -245,6 +291,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions): RequestHan
   const tokenSource: AuthTokenSource = options.tokenSource ?? "bearer";
   const enforcement: AuthEnforcement = options.enforcement ?? "required";
   const scopeList = requiredScopes ? [...requiredScopes] : undefined;
+  const flow: AuthFlow = { scopeList, resourceMetadataUrl, onAuthenticated };
 
   const sourceLabel = tokenSource === "bearer" ? "bearer" : `header:${tokenSource.header}`;
   logger.info(LogMessages.CONFIGURED, sourceLabel, enforcement, scopeList?.join(", ") ?? "none");
@@ -253,29 +300,20 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions): RequestHan
   // WWW-Authenticate discovery intact, then layer the onAuthenticated hook on top.
   const tokenAuth =
     tokenSource === "bearer" && enforcement === "required"
-      ? createSdkBearerMiddleware(provider, scopeList, resourceMetadataUrl, onAuthenticated)
-      : createGenericAuthMiddleware(provider, tokenSource, enforcement, scopeList, onAuthenticated);
+      ? createSdkBearerMiddleware(provider, flow)
+      : createGenericAuthMiddleware(provider, tokenSource, enforcement, flow);
 
   const authenticators = options.requestAuthenticators ?? [];
   let middleware = tokenAuth;
   if (authenticators.length > 0) {
     logger.info(LogMessages.AUTHENTICATORS, authenticators.map((a) => a.name).join(", "));
-    middleware = withRequestAuthenticators(tokenAuth, authenticators, {
-      scopeList,
-      resourceMetadataUrl,
-      onAuthenticated,
-    });
+    middleware = withRequestAuthenticators(tokenAuth, authenticators, flow);
   }
   if (options.dpop === undefined || tokenSource !== "bearer") return middleware;
 
   // Outermost: a request that presents a token with the DPoP scheme is decided by that
   // token and its proof, whatever else it carries.
-  return withDpop(middleware, provider, options.dpop, {
-    scopeList,
-    resourceMetadataUrl,
-    onAuthenticated,
-    optional: enforcement === "optional",
-  });
+  return withDpop(middleware, provider, options.dpop, flow, enforcement === "optional");
 }
 
 /**
@@ -289,31 +327,15 @@ function withDpop(
   next: RequestHandler,
   provider: AuthProvider,
   dpop: DpopResourceOptions,
-  context: {
-    readonly scopeList: string[] | undefined;
-    readonly resourceMetadataUrl: MetadataUrlFor;
-    readonly onAuthenticated: AuthMiddlewareOptions["onAuthenticated"];
-    readonly optional: boolean;
-  },
+  flow: AuthFlow,
+  optional: boolean,
 ): RequestHandler {
-  const { scopeList, resourceMetadataUrl, onAuthenticated, optional } = context;
   const verifier = toVerifier(provider);
-  const algorithms = dpop.verifier.algorithms.join(" ");
-
-  /** RFC 9449 §7.1: a refused DPoP request is challenged in the DPoP scheme, naming the algorithms. */
-  const challenge = (req: Request, error: OAuthError): string => {
-    const metadata = resourceMetadataUrl(req);
-    return (
-      `DPoP error="${error.errorCode}", error_description="${error.message.replace(/["\\]/g, "'")}"` +
-      `, algs="${algorithms}"` +
-      (scopeList && scopeList.length > 0 ? `, scope="${scopeList.join(" ")}"` : "") +
-      (metadata ? `, resource_metadata="${metadata}"` : "")
-    );
-  };
+  // RFC 9449 §7.1: a refused DPoP request is challenged in the DPoP scheme, naming the algorithms.
+  const algorithms = `, algs="${dpop.verifier.algorithms.join(" ")}"`;
 
   return (req: Request, res: Response, pass: NextFunction) => {
-    const authorization = typeof req.headers.authorization === "string" ? req.headers.authorization : undefined;
-    const token = extractDpopToken(authorization);
+    const token = extractDpopToken(authorizationHeader(req));
     if (!token) {
       next(req, res, pass);
       return;
@@ -327,8 +349,8 @@ function withDpop(
         pass();
         return;
       }
-      logSecurityEvent(`Auth rejected: ${status}`, { method: req.method, path: req.path, statusCode: status });
-      res.setHeader("WWW-Authenticate", challenge(req, error));
+      logAuthRejection(req, status);
+      res.setHeader("WWW-Authenticate", buildChallenge(req, flow, "DPoP", error.errorCode, error.message, algorithms));
       res.status(status).json(error.toResponseObject());
     };
 
@@ -372,13 +394,11 @@ function withDpop(
         return;
       }
 
-      const missing = missingScopes(authInfo, scopeList);
-      if (missing.length > 0) {
-        refuse(HttpStatus.FORBIDDEN, new InsufficientScopeError(`Missing required scopes: ${missing.join(", ")}`));
+      const shortfall = await completeAuth(req, authInfo, flow);
+      if (shortfall !== undefined) {
+        refuse(HttpStatus.FORBIDDEN, new InsufficientScopeError(shortfall));
         return;
       }
-
-      req.auth = await applyOnAuthenticated(authInfo, onAuthenticated);
       pass();
     })();
   };
@@ -392,9 +412,6 @@ function clientAddressKey(req: Request): string {
   return req.ip ? ipKeyGenerator(req.ip) : "unknown";
 }
 
-/** Chooses the Protected Resource Metadata URL announced to a request (RFC 9728). */
-type MetadataUrlFor = (req: Request) => string | undefined;
-
 /**
  * Puts header authenticators in front of the token middleware.
  *
@@ -406,37 +423,18 @@ type MetadataUrlFor = (req: Request) => string | undefined;
 function withRequestAuthenticators(
   tokenAuth: RequestHandler,
   authenticators: readonly RequestAuthenticator[],
-  context: {
-    readonly scopeList: string[] | undefined;
-    readonly resourceMetadataUrl: MetadataUrlFor;
-    readonly onAuthenticated: AuthMiddlewareOptions["onAuthenticated"];
-  },
+  flow: AuthFlow,
 ): RequestHandler {
-  const { scopeList, resourceMetadataUrl, onAuthenticated } = context;
   const failures = createFailureBudget({ max: HEADER_AUTH_MAX_FAILURES, windowMs: HEADER_AUTH_FAILURE_WINDOW_MS });
 
-  /**
-   * RFC 7235 requires a challenge on every 401; this server's standard scheme is Bearer.
-   * Built like the SDK's bearer challenge, so both paths answer a client the same way.
-   */
-  const challenge = (req: Request, error: string, description: string): string => {
-    const metadata = resourceMetadataUrl(req);
-    return (
-      `Bearer error="${error}", error_description="${description}"` +
-      (scopeList && scopeList.length > 0 ? `, scope="${scopeList.join(" ")}"` : "") +
-      (metadata ? `, resource_metadata="${metadata}"` : "")
-    );
-  };
-
   const reject = (req: Request, res: Response, status: number, error: string, message: string): void => {
-    logSecurityEvent(`Auth rejected: ${status}`, { method: req.method, path: req.path, statusCode: status });
-    res.setHeader("WWW-Authenticate", challenge(req, error, message));
+    logAuthRejection(req, status);
+    res.setHeader("WWW-Authenticate", buildChallenge(req, flow, "Bearer", error, message));
     res.status(status).json(createJsonRpcError(JsonRpcErrorCode.INVALID_REQUEST, message));
   };
 
   return (req: Request, res: Response, next: NextFunction) => {
-    const authorization = typeof req.headers.authorization === "string" ? req.headers.authorization : undefined;
-    if (extractBearerToken(authorization) !== undefined) {
+    if (extractBearerToken(authorizationHeader(req)) !== undefined) {
       tokenAuth(req, res, next);
       return;
     }
@@ -452,11 +450,7 @@ function withRequestAuthenticators(
     const client = clientAddressKey(req);
     const lockedForMs = failures.lockedForMs(client);
     if (lockedForMs > 0) {
-      logSecurityEvent(`Auth rejected: ${HttpStatus.TOO_MANY_REQUESTS}`, {
-        method: req.method,
-        path: req.path,
-        statusCode: HttpStatus.TOO_MANY_REQUESTS,
-      });
+      logAuthRejection(req, HttpStatus.TOO_MANY_REQUESTS);
       res.setHeader("Retry-After", String(Math.ceil(lockedForMs / 1000)));
       res
         .status(HttpStatus.TOO_MANY_REQUESTS)
@@ -485,13 +479,11 @@ function withRequestAuthenticators(
         reject(req, res, HttpStatus.UNAUTHORIZED, "invalid_token", "Invalid credentials");
         return;
       }
-      const missing = missingScopes(authInfo, scopeList);
-      if (missing.length > 0) {
-        reject(req, res, HttpStatus.FORBIDDEN, "insufficient_scope", `Missing required scopes: ${missing.join(", ")}`);
+      const shortfall = await completeAuth(req, authInfo, flow);
+      if (shortfall !== undefined) {
+        reject(req, res, HttpStatus.FORBIDDEN, "insufficient_scope", shortfall);
         return;
       }
-
-      req.auth = await applyOnAuthenticated(authInfo, onAuthenticated);
       next();
     })();
   };
@@ -500,9 +492,7 @@ function withRequestAuthenticators(
 /** `required` + `bearer`: SDK bearer auth + optional `onAuthenticated` post-processing. */
 function createSdkBearerMiddleware(
   provider: AuthProvider,
-  scopeList: string[] | undefined,
-  resourceMetadataUrl: MetadataUrlFor,
-  onAuthenticated: AuthMiddlewareOptions["onAuthenticated"],
+  { scopeList, resourceMetadataUrl, onAuthenticated }: AuthFlow,
 ): RequestHandler {
   // The SDK middleware takes its metadata URL once, at construction — so there is one per
   // announced resource (a handful at most: the URLs come from a fixed set).
@@ -525,11 +515,7 @@ function createSdkBearerMiddleware(
     const sdkMiddleware = sdkMiddlewareFor(resourceMetadataUrl(req));
     res.on("finish", () => {
       if (res.statusCode === 401 || res.statusCode === 403) {
-        logSecurityEvent(`Auth rejected: ${res.statusCode}`, {
-          method: req.method,
-          path: req.path,
-          statusCode: res.statusCode,
-        });
+        logAuthRejection(req, res.statusCode);
       }
     });
 
@@ -558,8 +544,7 @@ function createGenericAuthMiddleware(
   provider: AuthProvider,
   tokenSource: AuthTokenSource,
   enforcement: AuthEnforcement,
-  scopeList: string[] | undefined,
-  onAuthenticated: AuthMiddlewareOptions["onAuthenticated"],
+  flow: AuthFlow,
 ): RequestHandler {
   const verifier = toBearerVerifier(provider);
   const isBearer = tokenSource === "bearer";
@@ -588,7 +573,7 @@ function createGenericAuthMiddleware(
         next();
         return;
       }
-      logSecurityEvent(`Auth rejected: ${status}`, { method: req.method, path: req.path, statusCode: status });
+      logAuthRejection(req, status);
       if (status === HttpStatus.UNAUTHORIZED) res.setHeader("WWW-Authenticate", challenge(rejected, message));
       res.status(status).json(createJsonRpcError(JsonRpcErrorCode.INVALID_REQUEST, message));
     };
@@ -616,13 +601,11 @@ function createGenericAuthMiddleware(
       return;
     }
 
-    const missing = missingScopes(authInfo, scopeList);
-    if (missing.length > 0) {
-      fail(HttpStatus.FORBIDDEN, `Missing required scopes: ${missing.join(", ")}`);
+    const shortfall = await completeAuth(req, authInfo, flow);
+    if (shortfall !== undefined) {
+      fail(HttpStatus.FORBIDDEN, shortfall);
       return;
     }
-
-    req.auth = await applyOnAuthenticated(authInfo, onAuthenticated);
     next();
   };
 }
