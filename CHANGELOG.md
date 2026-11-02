@@ -200,6 +200,8 @@ here when you upgrade from 1.2.
 - A task tool's client requests (elicitation, sampling, roots) reach the client once the task runs in the background: through the SDK's task queue and `tasks/result`, with the task in `input_required` meanwhile. They used to go to the GET stream, and without one they were lost. In JSON response mode, and for `optional` tools the SDK polls itself, they go the direct way.
 - Scope-filtered lists follow the call: without auth and without `anonymousScopes` (stdio) a scoped capability stays listed, as it can be called.
 - An invalid `OTEL_METRIC_EXPORT_INTERVAL` is reported as a configuration error, naming the variable, instead of failing the start with a raw error.
+- HTTPS starts with the `tls` option alone and with `MCP_TLS_*` or `[transport.tls]` alone. `tls` is optional: without it the paths come from the configuration, and without any the server refuses to start.
+- `MCP_MAX_SESSIONS`, `[session] max_sessions` and `session.maxSessions` below 200 are valid. A transport limit that is not set follows the global one (legacy SSE stays at 50 at most).
 
 ### Changed
 
@@ -221,6 +223,7 @@ here when you upgrade from 1.2.
 - The login page names a private-use redirect by its scheme, instead of hiding the notice or showing `claude.ai` for
   `claude://claude.ai/cb`, and warns about it like a loopback address: any local app can claim such a scheme.
 - Prompts and resource reads appear in the request metrics as `prompt:<name>` and `resource:<uri or template>`, and every capability's span carries the request and session id. A failed operation logs a caller's mistake as a warning and everything else as an error.
+- With `MCP_MAX_SESSIONS` above 200, streamable HTTP can use all of it instead of stopping at 200; set `MCP_MAX_STREAMABLE_HTTP_SESSIONS` to keep a lower cap. In `FrameworkEnvConfig`, `MCP_MAX_STREAMABLE_HTTP_SESSIONS` and `MCP_MAX_SSE_SESSIONS` are `undefined` when unset.
 
 ### Internal
 
@@ -266,6 +269,7 @@ here when you upgrade from 1.2.
 - Both HTTP session handlers share one setup: `refuseWhenFull`, `registerSession`, `findOwnSession`, `closeSession`, `abandonSession` in `transport/session-wiring.ts`. A session that the limits refuse or that fails to connect now also releases its MCP session. Session ownership compares principals through `authIdentityKey`.
 - Tools and task tools build their context through `registry/request-context.ts`.
 - Every capability's request runs through `runBoundOperation`, with `checkScopes` and `safeComplete` in place of per-registry copies. `registerFromFactory` lives in `BaseRegistry`.
+- Config files and programmatic options map to config keys through type-checked tables (`config/option-mapping.ts`). `resolveTlsConfig`, `resolveHttpModes` and `resolveSessionLimits` are the one source for what they resolve.
 
 ### Dependencies
 

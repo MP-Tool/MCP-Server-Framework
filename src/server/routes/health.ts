@@ -22,6 +22,7 @@
 import { Router } from "express";
 import type { SessionManager } from "../session/index.js";
 import { getFrameworkConfig } from "../../config/index.js";
+import { resolveSessionLimits } from "../../config/env.js";
 import { logger as baseLogger } from "../../logger/index.js";
 
 // ============================================================================
@@ -159,9 +160,7 @@ export function createHealthRouter(options: HealthRouterOptions): Router {
     const config = getFrameworkConfig();
 
     // Read session limits from dynamic config
-    const maxSessions = config.MCP_MAX_SESSIONS;
-    const maxStreamableHttpSessions = config.MCP_MAX_STREAMABLE_HTTP_SESSIONS;
-    const maxSseSessions = config.MCP_MAX_SSE_SESSIONS;
+    const { maxSessions, maxStreamableHttpSessions, maxSseSessions } = resolveSessionLimits(config);
 
     // Check session limits using accurate per-transport-type counters
     const { byTransportType } = sessionManager.stats;

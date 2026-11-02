@@ -17,7 +17,7 @@
 
 import type { ServerOptions, ServerInstance, TransportMode } from "./server-options.js";
 import { isHttpTransport } from "./server-options.js";
-import { mapServerOptionsToOverrides } from "./option-overrides.js";
+import { mapServerOptionsToOverrides, resolveHttpModes } from "./option-overrides.js";
 import type { ServerState, ShutdownConfig } from "./lifecycle.js";
 
 import { startStdioTransport } from "./transport/stdio-transport.js";
@@ -494,18 +494,12 @@ export class McpServerInstance implements ServerInstance {
       const resolvedConfig = getFrameworkConfig();
       const trustProxy = await resolveTrustProxy(resolvedConfig.MCP_TRUST_PROXY);
 
-      const resolvedJsonResponse = resolvedConfig.MCP_JSON_RESPONSE;
-      // Resolved, not read straight off `transport` — `applyConfigOverrides()` already folded
-      // the programmatic value into the config chain, so reading it back here is what lets
-      // `MCP_STATELESS` / `[transport].stateless` take effect at all. Taking `transport.stateless`
-      // directly made those two settable but inert: the value was written into the overrides and
-      // never read again, so the server stayed stateful no matter what the operator configured.
-      const resolvedStateless = resolvedConfig.MCP_STATELESS;
+      const { stateless, jsonResponse } = resolveHttpModes(transport, resolvedConfig);
 
       const app = createExpressApp(sessionFactory, sessionManager, {
-        stateless: resolvedStateless,
+        stateless,
         eventStore: transport.eventStore,
-        enableJsonResponse: resolvedJsonResponse,
+        enableJsonResponse: jsonResponse,
         health: this.options.health,
         auth: this.options.auth,
         configureApp: this.options.configureHttpApp,

@@ -475,10 +475,10 @@ export const frameworkEnvSchema = z
     MCP_MAX_SESSIONS: z.coerce.number().int().min(1).default(200),
 
     /** Maximum concurrent Streamable HTTP sessions (default: 200) */
-    MCP_MAX_STREAMABLE_HTTP_SESSIONS: z.coerce.number().int().min(1).default(200),
+    MCP_MAX_STREAMABLE_HTTP_SESSIONS: z.coerce.number().int().min(1).optional(),
 
     /** Maximum concurrent SSE sessions (default: 50) */
-    MCP_MAX_SSE_SESSIONS: z.coerce.number().int().min(1).default(50),
+    MCP_MAX_SSE_SESSIONS: z.coerce.number().int().min(1).optional(),
 
     // ==========================================================================
     // Logging Configuration
@@ -717,7 +717,10 @@ export function validateConfigConstraints(
   // Session limits: per-transport caps must not exceed the global cap.
   // Limits are independent — global MCP_MAX_SESSIONS is a first-come-first-served hard cap,
   // while per-transport limits are independent ceilings within that global pool.
-  if (config.MCP_MAX_STREAMABLE_HTTP_SESSIONS > config.MCP_MAX_SESSIONS) {
+  if (
+    config.MCP_MAX_STREAMABLE_HTTP_SESSIONS !== undefined &&
+    config.MCP_MAX_STREAMABLE_HTTP_SESSIONS > config.MCP_MAX_SESSIONS
+  ) {
     violations.push({
       message:
         `MCP_MAX_STREAMABLE_HTTP_SESSIONS (${config.MCP_MAX_STREAMABLE_HTTP_SESSIONS}) ` +
@@ -725,7 +728,7 @@ export function validateConfigConstraints(
       path: ["MCP_MAX_SESSIONS", "MCP_MAX_STREAMABLE_HTTP_SESSIONS"],
     });
   }
-  if (config.MCP_MAX_SSE_SESSIONS > config.MCP_MAX_SESSIONS) {
+  if (config.MCP_MAX_SSE_SESSIONS !== undefined && config.MCP_MAX_SSE_SESSIONS > config.MCP_MAX_SESSIONS) {
     violations.push({
       message:
         `MCP_MAX_SSE_SESSIONS (${config.MCP_MAX_SSE_SESSIONS}) ` +
@@ -735,6 +738,56 @@ export function validateConfigConstraints(
   }
 
   return violations;
+}
+
+// ============================================================================
+// Derived Settings
+// ============================================================================
+
+/** Legacy SSE holds a stream per session, so it stays capped below the global limit by default. */
+const DEFAULT_MAX_SSE_SESSIONS = 50;
+
+/**
+ * The session limits in effect. A transport limit that is not set follows the global one, so
+ * lowering `MCP_MAX_SESSIONS` alone is a valid configuration.
+ */
+export function resolveSessionLimits(
+  config: Pick<FrameworkEnvConfig, "MCP_MAX_SESSIONS" | "MCP_MAX_STREAMABLE_HTTP_SESSIONS" | "MCP_MAX_SSE_SESSIONS">,
+): { readonly maxSessions: number; readonly maxStreamableHttpSessions: number; readonly maxSseSessions: number } {
+  const maxSessions = config.MCP_MAX_SESSIONS;
+  return {
+    maxSessions,
+    maxStreamableHttpSessions: config.MCP_MAX_STREAMABLE_HTTP_SESSIONS ?? maxSessions,
+    maxSseSessions: config.MCP_MAX_SSE_SESSIONS ?? Math.min(DEFAULT_MAX_SSE_SESSIONS, maxSessions),
+  };
+}
+
+/**
+ * TLS configuration for HTTPS transport.
+ *
+ * Certificate files are read from the filesystem at server startup.
+ */
+export interface TlsConfig {
+  /** Path to the TLS certificate file (PEM format) */
+  readonly certPath: string;
+  /** Path to the TLS private key file (PEM format) */
+  readonly keyPath: string;
+  /** Optional path to the CA certificate file (PEM format) */
+  readonly caPath?: string;
+}
+
+/**
+ * The TLS configuration from the resolved settings, the one source for an HTTPS server.
+ *
+ * @returns The configuration, or `undefined` without both paths ({@link validateConfigConstraints}
+ * refuses that for HTTPS before a server gets here)
+ */
+export function resolveTlsConfig(
+  config: Partial<Pick<FrameworkEnvConfig, "MCP_TLS_CERT_PATH" | "MCP_TLS_KEY_PATH" | "MCP_TLS_CA_PATH">>,
+): TlsConfig | undefined {
+  const { MCP_TLS_CERT_PATH: certPath, MCP_TLS_KEY_PATH: keyPath, MCP_TLS_CA_PATH: caPath } = config;
+  if (!certPath || !keyPath) return undefined;
+  return { certPath, keyPath, ...(caPath && { caPath }) };
 }
 
 // ============================================================================

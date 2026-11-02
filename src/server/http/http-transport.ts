@@ -15,6 +15,9 @@ import type { HttpTransportOptions, HttpsTransportOptions } from "../server-opti
 import { startHttpServer, startHttpsServer } from "./http-server.js";
 import { logger as baseLogger } from "../../logger/index.js";
 import { TRANSPORT_LOG_COMPONENTS } from "../transport/constants.js";
+import { getFrameworkConfig } from "../../config/index.js";
+import { resolveTlsConfig } from "../../config/env.js";
+import { ConfigurationError } from "../../errors/index.js";
 
 const logger = baseLogger.child({
   component: TRANSPORT_LOG_COMPONENTS.HTTP_SERVER,
@@ -80,10 +83,12 @@ export async function startHttpTransport(
   let server: Server;
 
   if (useTls) {
-    server = await startHttpsServer(app, {
-      ...serverOptions,
-      tls: transport.tls,
-    });
+    const tls = resolveTlsConfig(getFrameworkConfig());
+    if (!tls) {
+      // validateConfigConstraints() refuses HTTPS without both paths long before this point
+      throw ConfigurationError.missingEnvVar("MCP_TLS_CERT_PATH, MCP_TLS_KEY_PATH");
+    }
+    server = await startHttpsServer(app, { ...serverOptions, tls });
   } else {
     server = await startHttpServer(app, serverOptions);
   }

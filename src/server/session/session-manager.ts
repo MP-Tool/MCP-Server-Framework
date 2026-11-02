@@ -11,6 +11,7 @@
  */
 
 import { getFrameworkConfig } from "../../config/index.js";
+import { resolveSessionLimits } from "../../config/env.js";
 import { logger as baseLogger, mcpLogger } from "../../logger/index.js";
 
 import type { TransportType } from "../transport/transport-context.js";
@@ -277,9 +278,7 @@ function createDefaultConfig(): SessionConfig {
     cleanupIntervalMs: SESSION_TIMING_DEFAULTS.CLEANUP_INTERVAL_MS,
     keepAliveIntervalMs: SESSION_TIMING_DEFAULTS.KEEP_ALIVE_INTERVAL_MS,
     maxMissedHeartbeats: SESSION_TIMING_DEFAULTS.MAX_MISSED_HEARTBEATS,
-    maxSessions: config.MCP_MAX_SESSIONS,
-    maxStreamableHttpSessions: config.MCP_MAX_STREAMABLE_HTTP_SESSIONS,
-    maxSseSessions: config.MCP_MAX_SSE_SESSIONS,
+    ...resolveSessionLimits(config),
   };
 }
 

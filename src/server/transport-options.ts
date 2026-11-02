@@ -8,6 +8,9 @@
  */
 
 import type { EventStore } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import type { TlsConfig } from "../config/env.js";
+
+export type { TlsConfig };
 
 // ============================================================================
 // Transport Configuration
@@ -21,21 +24,6 @@ import type { EventStore } from "@modelcontextprotocol/sdk/server/streamableHttp
  * - `https` — Multi-client HTTPS mode with TLS
  */
 export type TransportMode = "stdio" | "http" | "https";
-
-/**
- * TLS configuration for HTTPS transport.
- *
- * Certificate files are read from the filesystem at server startup.
- * Required when transport mode is 'https'.
- */
-export interface TlsConfig {
-  /** Path to the TLS certificate file (PEM format) */
-  readonly certPath: string;
-  /** Path to the TLS private key file (PEM format) */
-  readonly keyPath: string;
-  /** Optional path to the CA certificate file (PEM format) */
-  readonly caPath?: string;
-}
 
 /**
  * Shared HTTP/HTTPS transport options.
@@ -237,21 +225,21 @@ export interface HttpTransportOptions extends BaseHttpTransportOptions {
 /**
  * HTTPS transport — multi-client mode with TLS.
  *
- * Requires TLS certificate configuration. Use for direct TLS termination
- * without a reverse proxy.
+ * Requires TLS certificate configuration, here or through the config chain. Use for direct
+ * TLS termination without a reverse proxy.
  */
 export interface HttpsTransportOptions extends BaseHttpTransportOptions {
   mode: "https";
 
   /**
-   * TLS configuration (required for HTTPS mode).
+   * TLS configuration. Without it, the paths come from the configuration; HTTPS without them does
+   * not start.
    *
-   * Can also be configured via environment variables:
-   * - MCP_TLS_CERT_PATH
-   * - MCP_TLS_KEY_PATH
-   * - MCP_TLS_CA_PATH (optional)
+   * Takes precedence over:
+   * - MCP_TLS_CERT_PATH, MCP_TLS_KEY_PATH, MCP_TLS_CA_PATH (optional)
+   * - `[transport.tls]` in the config file
    */
-  tls: TlsConfig;
+  tls?: TlsConfig;
 }
 
 /**
@@ -260,7 +248,7 @@ export interface HttpsTransportOptions extends BaseHttpTransportOptions {
  * TypeScript narrows the available options based on the selected mode:
  * - `{ mode: 'stdio' }` — no additional options
  * - `{ mode: 'http', port: 8000, ... }` — flat HTTP options
- * - `{ mode: 'https', port: 8443, tls: { ... }, ... }` — flat HTTPS options with required TLS
+ * - `{ mode: 'https', port: 8443, tls: { ... }, ... }` — flat HTTPS options, TLS here or in the configuration
  *
  * @example
  * ```typescript

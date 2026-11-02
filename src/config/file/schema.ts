@@ -23,6 +23,8 @@
 
 import { z } from "zod";
 import type { FrameworkEnvConfig } from "../env.js";
+import { mapOptions } from "../option-mapping.js";
+import type { OptionMapping } from "../option-mapping.js";
 import {
   splitCommaSeparated,
   BYTE_SIZE_REGEX,
@@ -371,112 +373,107 @@ export type ConfigFileData = z.infer<typeof configFileSchema>;
 // Mapper
 // ============================================================================
 
+type Section<TName extends keyof ConfigFileData> = NonNullable<ConfigFileData[TName]>;
+
+const durationMs = (value: string | number): number => parseDuration(String(value));
+
+const TRANSPORT_OPTIONS: readonly OptionMapping<Section<"transport">>[] = [
+  { option: "mode", env: "MCP_TRANSPORT" },
+  { option: "port", env: "MCP_PORT" },
+  { option: "host", env: "MCP_BIND_HOST" },
+  { option: "base_url", env: "MCP_BASE_URL" },
+  { option: "sse_enabled", env: "MCP_LEGACY_SSE_ENABLED" },
+  { option: "stateless", env: "MCP_STATELESS" },
+  { option: "json_response", env: "MCP_JSON_RESPONSE" },
+];
+
+const TLS_OPTIONS: readonly OptionMapping<NonNullable<Section<"transport">["tls"]>>[] = [
+  { option: "cert_path", env: "MCP_TLS_CERT_PATH" },
+  { option: "key_path", env: "MCP_TLS_KEY_PATH" },
+  { option: "ca_path", env: "MCP_TLS_CA_PATH" },
+];
+
+const SECURITY_OPTIONS: readonly OptionMapping<Section<"security">>[] = [
+  { option: "allowed_hosts", env: "MCP_ALLOWED_HOSTS" },
+  { option: "rate_limit_max", env: "MCP_RATE_LIMIT_MAX" },
+  { option: "rate_limit_window", env: "MCP_RATE_LIMIT_WINDOW_MS", transform: durationMs },
+  { option: "trust_proxy", env: "MCP_TRUST_PROXY", transform: String },
+  { option: "cors_origin", env: "MCP_CORS_ORIGIN" },
+  { option: "cors_credentials", env: "MCP_CORS_CREDENTIALS" },
+  { option: "helmet_hsts", env: "MCP_HELMET_HSTS" },
+  { option: "helmet_csp", env: "MCP_HELMET_CSP" },
+  { option: "helmet_frame_options", env: "MCP_HELMET_FRAME_OPTIONS" },
+  { option: "body_size_limit", env: "MCP_BODY_SIZE_LIMIT" },
+];
+
+const SESSION_OPTIONS: readonly OptionMapping<Section<"session">>[] = [
+  { option: "max_sessions", env: "MCP_MAX_SESSIONS" },
+  { option: "max_streamable_http_sessions", env: "MCP_MAX_STREAMABLE_HTTP_SESSIONS" },
+  { option: "max_sse_sessions", env: "MCP_MAX_SSE_SESSIONS" },
+];
+
+const LOGGING_OPTIONS: readonly OptionMapping<Section<"logging">>[] = [
+  { option: "level", env: "LOG_LEVEL" },
+  { option: "format", env: "LOG_FORMAT" },
+  { option: "timestamp", env: "LOG_TIMESTAMP" },
+  { option: "component", env: "LOG_COMPONENT" },
+  { option: "log_dir", env: "LOG_DIR" },
+  { option: "audit_file", env: "LOG_AUDIT_FILE" },
+  { option: "audit_tool_io", env: "LOG_AUDIT_TOOL_IO" },
+  { option: "max_file_size", env: "LOG_MAX_FILE_SIZE", transform: parseByteSize },
+  { option: "max_files", env: "LOG_MAX_FILES" },
+  { option: "retention_days", env: "LOG_RETENTION_DAYS" },
+];
+
+const TELEMETRY_OPTIONS: readonly OptionMapping<Section<"telemetry">>[] = [
+  { option: "enabled", env: "OTEL_ENABLED" },
+  { option: "service_name", env: "OTEL_SERVICE_NAME" },
+  { option: "exporter_endpoint", env: "OTEL_EXPORTER_OTLP_ENDPOINT" },
+  { option: "traces_exporter", env: "OTEL_TRACES_EXPORTER" },
+  { option: "logs_exporter", env: "OTEL_LOGS_EXPORTER" },
+  { option: "log_level", env: "OTEL_LOG_LEVEL" },
+  { option: "metric_export_interval", env: "OTEL_METRIC_EXPORT_INTERVAL", transform: durationMs },
+  {
+    // Config file stores single string, env.ts expects string[] after transform
+    option: "metrics_exporter",
+    env: "OTEL_METRICS_EXPORTER",
+    transform: (value) => splitCommaSeparated(value, { lowercase: true }),
+  },
+];
+
+const AUTH_OPTIONS: readonly OptionMapping<Section<"auth">>[] = [
+  { option: "required_scopes", env: "MCP_AUTH_REQUIRED_SCOPES" },
+  { option: "access_token_ttl", env: "MCP_AUTH_ACCESS_TOKEN_TTL", transform: durationMs },
+  { option: "refresh_token_ttl", env: "MCP_AUTH_REFRESH_TOKEN_TTL", transform: durationMs },
+  { option: "api_key_header", env: "MCP_AUTH_API_KEY_HEADER" },
+  { option: "client_metadata", env: "MCP_AUTH_CLIENT_METADATA" },
+  { option: "client_metadata_hosts", env: "MCP_AUTH_CLIENT_METADATA_HOSTS" },
+  { option: "redirect_schemes", env: "MCP_AUTH_REDIRECT_SCHEMES" },
+  { option: "dpop", env: "MCP_AUTH_DPOP" },
+];
+
 /**
  * Map validated config file data to `FrameworkEnvConfig` overrides.
  *
  * Only explicitly defined values become overrides — `undefined` fields
  * are omitted so they don't clobber environment-based defaults.
  *
- * The mapping is flat and explicit: each config file key maps to exactly
+ * The tables above are flat and explicit: each config file key maps to exactly
  * one `FrameworkEnvConfig` key. No implicit behavior, no magic.
  *
  * @param config - Validated config file data
  * @returns Partial overrides for `FrameworkEnvConfig`
  */
 export function mapConfigToOverrides(config: ConfigFileData): Partial<FrameworkEnvConfig> {
-  const overrides: Partial<FrameworkEnvConfig> = {};
-
-  // ── Transport ──────────────────────────────────────────────────────────
-  if (config.transport) {
-    const t = config.transport;
-    if (t.mode !== undefined) overrides.MCP_TRANSPORT = t.mode;
-    if (t.port !== undefined) overrides.MCP_PORT = t.port;
-    if (t.host !== undefined) overrides.MCP_BIND_HOST = t.host;
-    if (t.base_url !== undefined) overrides.MCP_BASE_URL = t.base_url;
-    if (t.sse_enabled !== undefined) overrides.MCP_LEGACY_SSE_ENABLED = t.sse_enabled;
-    if (t.stateless !== undefined) overrides.MCP_STATELESS = t.stateless;
-    if (t.json_response !== undefined) overrides.MCP_JSON_RESPONSE = t.json_response;
-
-    if (t.tls) {
-      if (t.tls.cert_path !== undefined) overrides.MCP_TLS_CERT_PATH = t.tls.cert_path;
-      if (t.tls.key_path !== undefined) overrides.MCP_TLS_KEY_PATH = t.tls.key_path;
-      if (t.tls.ca_path !== undefined) overrides.MCP_TLS_CA_PATH = t.tls.ca_path;
-    }
-  }
-
-  // ── Security ───────────────────────────────────────────────────────────
-  if (config.security) {
-    const s = config.security;
-    if (s.allowed_hosts !== undefined) overrides.MCP_ALLOWED_HOSTS = s.allowed_hosts;
-    if (s.rate_limit_max !== undefined) overrides.MCP_RATE_LIMIT_MAX = s.rate_limit_max;
-    if (s.rate_limit_window !== undefined)
-      overrides.MCP_RATE_LIMIT_WINDOW_MS = parseDuration(String(s.rate_limit_window));
-    if (s.trust_proxy !== undefined) overrides.MCP_TRUST_PROXY = String(s.trust_proxy);
-    if (s.cors_origin !== undefined) overrides.MCP_CORS_ORIGIN = s.cors_origin;
-    if (s.cors_credentials !== undefined) overrides.MCP_CORS_CREDENTIALS = s.cors_credentials;
-    if (s.helmet_hsts !== undefined) overrides.MCP_HELMET_HSTS = s.helmet_hsts;
-    if (s.helmet_csp !== undefined) overrides.MCP_HELMET_CSP = s.helmet_csp;
-    if (s.helmet_frame_options !== undefined) overrides.MCP_HELMET_FRAME_OPTIONS = s.helmet_frame_options;
-    if (s.body_size_limit !== undefined) overrides.MCP_BODY_SIZE_LIMIT = s.body_size_limit;
-  }
-
-  // ── Session ────────────────────────────────────────────────────────────
-  if (config.session) {
-    const sess = config.session;
-    if (sess.max_sessions !== undefined) overrides.MCP_MAX_SESSIONS = sess.max_sessions;
-    if (sess.max_streamable_http_sessions !== undefined)
-      overrides.MCP_MAX_STREAMABLE_HTTP_SESSIONS = sess.max_streamable_http_sessions;
-    if (sess.max_sse_sessions !== undefined) overrides.MCP_MAX_SSE_SESSIONS = sess.max_sse_sessions;
-  }
-
-  // ── Logging ────────────────────────────────────────────────────────────
-  if (config.logging) {
-    const l = config.logging;
-    if (l.level !== undefined) overrides.LOG_LEVEL = l.level;
-    if (l.format !== undefined) overrides.LOG_FORMAT = l.format;
-    if (l.timestamp !== undefined) overrides.LOG_TIMESTAMP = l.timestamp;
-    if (l.component !== undefined) overrides.LOG_COMPONENT = l.component;
-    if (l.log_dir !== undefined) overrides.LOG_DIR = l.log_dir;
-    if (l.audit_file !== undefined) overrides.LOG_AUDIT_FILE = l.audit_file;
-    if (l.audit_tool_io !== undefined) overrides.LOG_AUDIT_TOOL_IO = l.audit_tool_io;
-    if (l.max_file_size !== undefined) overrides.LOG_MAX_FILE_SIZE = parseByteSize(l.max_file_size);
-    if (l.max_files !== undefined) overrides.LOG_MAX_FILES = l.max_files;
-    if (l.retention_days !== undefined) overrides.LOG_RETENTION_DAYS = l.retention_days;
-  }
-
-  // ── Telemetry ──────────────────────────────────────────────────────────
-  if (config.telemetry) {
-    const o = config.telemetry;
-    if (o.enabled !== undefined) overrides.OTEL_ENABLED = o.enabled;
-    if (o.service_name !== undefined) overrides.OTEL_SERVICE_NAME = o.service_name;
-    if (o.exporter_endpoint !== undefined) overrides.OTEL_EXPORTER_OTLP_ENDPOINT = o.exporter_endpoint;
-    if (o.traces_exporter !== undefined) overrides.OTEL_TRACES_EXPORTER = o.traces_exporter;
-    if (o.logs_exporter !== undefined) overrides.OTEL_LOGS_EXPORTER = o.logs_exporter;
-    if (o.log_level !== undefined) overrides.OTEL_LOG_LEVEL = o.log_level;
-    if (o.metric_export_interval !== undefined)
-      overrides.OTEL_METRIC_EXPORT_INTERVAL = parseDuration(String(o.metric_export_interval));
-    if (o.metrics_exporter !== undefined) {
-      // Config file stores single string, env.ts expects string[] after transform
-      overrides.OTEL_METRICS_EXPORTER = splitCommaSeparated(o.metrics_exporter, { lowercase: true });
-    }
-  }
-
-  // ── Auth ───────────────────────────────────────────────────────────────
-  if (config.auth) {
-    const a = config.auth;
-    if (a.required_scopes !== undefined) overrides.MCP_AUTH_REQUIRED_SCOPES = a.required_scopes;
-    if (a.access_token_ttl !== undefined)
-      overrides.MCP_AUTH_ACCESS_TOKEN_TTL = parseDuration(String(a.access_token_ttl));
-    if (a.refresh_token_ttl !== undefined)
-      overrides.MCP_AUTH_REFRESH_TOKEN_TTL = parseDuration(String(a.refresh_token_ttl));
-    if (a.api_key_header !== undefined) overrides.MCP_AUTH_API_KEY_HEADER = a.api_key_header;
-    if (a.client_metadata !== undefined) overrides.MCP_AUTH_CLIENT_METADATA = a.client_metadata;
-    if (a.client_metadata_hosts !== undefined) overrides.MCP_AUTH_CLIENT_METADATA_HOSTS = a.client_metadata_hosts;
-    if (a.redirect_schemes !== undefined) overrides.MCP_AUTH_REDIRECT_SCHEMES = a.redirect_schemes;
-    if (a.dpop !== undefined) overrides.MCP_AUTH_DPOP = a.dpop;
-  }
-
-  return overrides;
+  return {
+    ...mapOptions(config.transport, TRANSPORT_OPTIONS),
+    ...mapOptions(config.transport?.tls, TLS_OPTIONS),
+    ...mapOptions(config.security, SECURITY_OPTIONS),
+    ...mapOptions(config.session, SESSION_OPTIONS),
+    ...mapOptions(config.logging, LOGGING_OPTIONS),
+    ...mapOptions(config.telemetry, TELEMETRY_OPTIONS),
+    ...mapOptions(config.auth, AUTH_OPTIONS),
+  };
 }
 
 // ============================================================================

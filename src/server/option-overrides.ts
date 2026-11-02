@@ -9,9 +9,43 @@
  * @internal
  */
 
-import type { ServerOptions } from "./server-options.js";
+import type {
+  BaseHttpTransportOptions,
+  ServerOptions,
+  SessionConfigOptions,
+  TlsConfig,
+  TransportOptions,
+} from "./server-options.js";
 import { isHttpTransport } from "./server-options.js";
 import type { FrameworkEnvConfig } from "../config/index.js";
+import { mapOptions } from "../config/option-mapping.js";
+import type { OptionMapping } from "../config/option-mapping.js";
+
+const HTTP_TRANSPORT_OPTIONS: readonly OptionMapping<BaseHttpTransportOptions>[] = [
+  { option: "legacySseEnabled", env: "MCP_LEGACY_SSE_ENABLED" },
+  { option: "port", env: "MCP_PORT" },
+  { option: "host", env: "MCP_BIND_HOST" },
+  { option: "rateLimitMax", env: "MCP_RATE_LIMIT_MAX" },
+  { option: "rateLimitWindowMs", env: "MCP_RATE_LIMIT_WINDOW_MS" },
+  { option: "trustProxy", env: "MCP_TRUST_PROXY" },
+  { option: "stateless", env: "MCP_STATELESS" },
+  { option: "enableJsonResponse", env: "MCP_JSON_RESPONSE" },
+  { option: "corsOrigin", env: "MCP_CORS_ORIGIN" },
+  { option: "corsCredentials", env: "MCP_CORS_CREDENTIALS" },
+  { option: "helmetHsts", env: "MCP_HELMET_HSTS" },
+  { option: "helmetCsp", env: "MCP_HELMET_CSP" },
+  { option: "helmetFrameOptions", env: "MCP_HELMET_FRAME_OPTIONS" },
+];
+
+const TLS_OPTIONS: readonly OptionMapping<TlsConfig>[] = [
+  { option: "certPath", env: "MCP_TLS_CERT_PATH" },
+  { option: "keyPath", env: "MCP_TLS_KEY_PATH" },
+  { option: "caPath", env: "MCP_TLS_CA_PATH" },
+];
+
+const SESSION_OPTIONS: readonly OptionMapping<SessionConfigOptions>[] = [
+  { option: "maxSessions", env: "MCP_MAX_SESSIONS" },
+];
 
 /**
  * Maps programmatic server options to config override entries.
@@ -28,75 +62,42 @@ export function mapServerOptionsToOverrides(
   options: ServerOptions,
   currentConfig: FrameworkEnvConfig,
 ): Partial<FrameworkEnvConfig> {
-  const overrides: Partial<FrameworkEnvConfig> = {};
+  const { transport } = options;
 
-  // Always bridge version — createServer({ version }) is the canonical source
-  overrides.VERSION = options.version;
+  return {
+    // Always bridge version — createServer({ version }) is the canonical source
+    VERSION: options.version,
 
-  // Bridge transport mode → MCP_TRANSPORT so logger, middleware, and session
-  // management know the active transport from the start.
-  if (options.transport) {
-    overrides.MCP_TRANSPORT = options.transport.mode;
-  }
+    // Bridge transport mode → MCP_TRANSPORT so logger, middleware, and session
+    // management know the active transport from the start.
+    ...(transport && { MCP_TRANSPORT: transport.mode }),
 
-  // Bridge server name as OTEL service name default.
-  // The MCP server name is the natural default — env var or config file
-  // can override it for deployment-specific naming (e.g. 'my-app-prod').
-  if (options.name && !currentConfig.OTEL_SERVICE_NAME) {
-    overrides.OTEL_SERVICE_NAME = options.name;
-  }
+    // Bridge server name as OTEL service name default.
+    // The MCP server name is the natural default — env var or config file
+    // can override it for deployment-specific naming (e.g. 'my-app-prod').
+    ...(options.name && !currentConfig.OTEL_SERVICE_NAME && { OTEL_SERVICE_NAME: options.name }),
 
-  // Bridge transport HTTP options (discriminated union — narrowed by isHttpTransport)
-  const transport = options.transport;
-  if (transport && isHttpTransport(transport)) {
-    if (transport.legacySseEnabled !== undefined) {
-      overrides.MCP_LEGACY_SSE_ENABLED = transport.legacySseEnabled;
-    }
-    if (transport.port !== undefined) {
-      overrides.MCP_PORT = transport.port;
-    }
-    if (transport.host !== undefined) {
-      overrides.MCP_BIND_HOST = transport.host;
-    }
-    if (transport.rateLimitMax !== undefined) {
-      overrides.MCP_RATE_LIMIT_MAX = transport.rateLimitMax;
-    }
-    if (transport.rateLimitWindowMs !== undefined) {
-      overrides.MCP_RATE_LIMIT_WINDOW_MS = transport.rateLimitWindowMs;
-    }
-    if (transport.trustProxy !== undefined) {
-      overrides.MCP_TRUST_PROXY = transport.trustProxy;
-    }
-    if (transport.stateless !== undefined) {
-      overrides.MCP_STATELESS = transport.stateless;
-    }
-    if (transport.enableJsonResponse !== undefined) {
-      overrides.MCP_JSON_RESPONSE = transport.enableJsonResponse;
-    }
-    if (transport.corsOrigin !== undefined) {
-      overrides.MCP_CORS_ORIGIN = transport.corsOrigin;
-    }
-    if (transport.corsCredentials !== undefined) {
-      overrides.MCP_CORS_CREDENTIALS = transport.corsCredentials;
-    }
-    if (transport.helmetHsts !== undefined) {
-      overrides.MCP_HELMET_HSTS = transport.helmetHsts;
-    }
-    if (transport.helmetCsp !== undefined) {
-      overrides.MCP_HELMET_CSP = transport.helmetCsp;
-    }
-    if (transport.helmetFrameOptions !== undefined) {
-      overrides.MCP_HELMET_FRAME_OPTIONS = transport.helmetFrameOptions;
-    }
-  }
+    ...(transport && isHttpTransport(transport) && mapOptions(transport, HTTP_TRANSPORT_OPTIONS)),
+    ...(transport?.mode === "https" && mapOptions(transport.tls, TLS_OPTIONS)),
+    ...mapOptions(options.session, SESSION_OPTIONS),
+  };
+}
 
-  // Bridge programmatic session options → config cache (limits only)
-  const session = options.session;
-  if (session) {
-    if (session.maxSessions !== undefined) {
-      overrides.MCP_MAX_SESSIONS = session.maxSessions;
-    }
-  }
-
-  return overrides;
+/**
+ * How HTTP requests are served: the programmatic option, then `MCP_STATELESS` /
+ * `[transport].stateless` (likewise for JSON responses). The server's handlers and the sessions
+ * it builds have to agree on this, or a stateless handler serves sessions built as stateful.
+ *
+ * @returns The modes, `undefined` outside HTTP
+ * @internal
+ */
+export function resolveHttpModes(
+  transport: TransportOptions,
+  config: Pick<FrameworkEnvConfig, "MCP_STATELESS" | "MCP_JSON_RESPONSE">,
+): { readonly stateless: boolean | undefined; readonly jsonResponse: boolean | undefined } {
+  if (!isHttpTransport(transport)) return { stateless: undefined, jsonResponse: undefined };
+  return {
+    stateless: transport.stateless ?? config.MCP_STATELESS,
+    jsonResponse: transport.enableJsonResponse ?? config.MCP_JSON_RESPONSE,
+  };
 }
