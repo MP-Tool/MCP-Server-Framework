@@ -29,6 +29,9 @@ here when you upgrade from 1.2.
   tokens rotate on every use, and replaying a rotated one revokes the whole grant.
 - **`private_key_jwt`** (RFC 7523): clients authenticate with a signed assertion instead of a shared secret.
 - **`client_credentials`** (OAuth 2.1): non-interactive tokens for pre-registered machine clients, including revocation.
+- **Private-use redirect schemes** (#12, thanks to DUC750): reverse-domain schemes like `com.example.app:` work out of the
+  box. Short ones like `claude:` go against RFC 8252 and the MCP specification, so the operator lists them in
+  `MCP_AUTH_REDIRECT_SCHEMES` or `[auth].redirect_schemes`. Script and local-file schemes are always refused.
 
 ### Security
 

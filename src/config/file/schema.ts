@@ -299,6 +299,8 @@ const authSection = z
     client_metadata: z.boolean(),
     /** Hosts such documents are accepted from; omit for any. Env: MCP_AUTH_CLIENT_METADATA_HOSTS */
     client_metadata_hosts: z.array(z.string().min(1)),
+    /** Private-use redirect schemes accepted beyond reverse-domain ones. Env: MCP_AUTH_REDIRECT_SCHEMES */
+    redirect_schemes: z.array(z.string().min(1)),
     /** Tokens bound to a key of the client (DPoP). Env: MCP_AUTH_DPOP */
     dpop: z.boolean(),
   })
@@ -470,6 +472,7 @@ export function mapConfigToOverrides(config: ConfigFileData): Partial<FrameworkE
     if (a.api_key_header !== undefined) overrides.MCP_AUTH_API_KEY_HEADER = a.api_key_header;
     if (a.client_metadata !== undefined) overrides.MCP_AUTH_CLIENT_METADATA = a.client_metadata;
     if (a.client_metadata_hosts !== undefined) overrides.MCP_AUTH_CLIENT_METADATA_HOSTS = a.client_metadata_hosts;
+    if (a.redirect_schemes !== undefined) overrides.MCP_AUTH_REDIRECT_SCHEMES = a.redirect_schemes;
     if (a.dpop !== undefined) overrides.MCP_AUTH_DPOP = a.dpop;
   }
 

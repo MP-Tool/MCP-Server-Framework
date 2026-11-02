@@ -5,6 +5,7 @@
  */
 
 import { InvalidGrantError, ServerError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
+import { getFrameworkConfig } from "../../../config/index.js";
 import { isLocalHost } from "../../../utils/string-helpers.js";
 
 /**
@@ -82,17 +83,13 @@ export function withOrigin(url: string, origin: string): string {
  * Accepts the redirect methods RFC 8252 defines for native and web apps:
  *   - HTTPS on any host (web / claimed-https redirects)
  *   - HTTP on loopback interfaces only (RFC 8252 §8.3)
- *   - Private-use URI schemes (RFC 8252 §7.1), e.g. `com.example.app:/cb` or the
- *     short custom schemes native MCP clients use in practice (`claude://…`,
- *     `vscode://…`, `cursor://…`)
+ *   - Private-use URI schemes (RFC 8252 §7.1) containing a period, e.g. `com.example.app:/cb`,
+ *     plus those the operator lists in `MCP_AUTH_REDIRECT_SCHEMES` (e.g. `claude`, which RFC 8252
+ *     advises against and the MCP authorization specification does not provide for)
  *
- * Schemes that can execute script or access local resources (`javascript:`,
- * `data:`, `file:`, …) are always rejected.
- *
- * This is scheme-level hardening only. The authoritative open-redirect guard is
- * the SDK authorize handler, which redirects solely to a redirect_uri the client
- * previously registered (exact match) — so broadening the accepted scheme set to
- * the private-use schemes RFC 8252 sanctions does not weaken that guarantee.
+ * This is an allowlist, so a scheme nobody thought of (`ftp:`, `ms-msdt:`) stays refused. Schemes
+ * that can execute script or access local resources (`javascript:`, `data:`, `file:`, …) are
+ * refused even when listed.
  *
  * Returns the parsed URL on success, null if invalid/unsafe.
  */
@@ -115,8 +112,16 @@ export function parseClientRedirectUri(uri: string): URL | null {
     return isLocalHost(url.hostname) ? url : null;
   }
 
-  // HTTPS (any host) and private-use URI schemes (RFC 8252 §7.1) are accepted.
-  return url;
+  if (url.protocol === "https:") return url;
+
+  const scheme = url.protocol.slice(0, -1);
+  const allowed = scheme.includes(".") || allowedRedirectSchemes().includes(scheme);
+  return allowed ? url : null;
+}
+
+/** The private-use schemes the operator allows beyond the reverse-domain ones. */
+function allowedRedirectSchemes(): string[] {
+  return (getFrameworkConfig().MCP_AUTH_REDIRECT_SCHEMES ?? []).map((scheme) => scheme.toLowerCase());
 }
 
 /**

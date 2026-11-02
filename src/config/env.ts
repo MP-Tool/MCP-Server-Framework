@@ -376,6 +376,16 @@ export const frameworkEnvSchema = z
     MCP_AUTH_CLIENT_METADATA_HOSTS: optionalCommaSeparatedList(),
 
     /**
+     * Private-use redirect URI schemes accepted beyond the reverse-domain ones (RFC 8252 §7.1),
+     * comma-separated and without the colon. Native clients such as Claude use short schemes,
+     * which RFC 8252 advises against and the MCP authorization specification does not provide
+     * for, so they are the operator's call.
+     *
+     * @example 'claude,cursor,vscode'
+     */
+    MCP_AUTH_REDIRECT_SCHEMES: optionalCommaSeparatedList(),
+
+    /**
      * Whether clients may have their tokens bound to a key of theirs (DPoP, RFC 9449). It is
      * the client's choice per request; this only decides whether the server offers it.
      *

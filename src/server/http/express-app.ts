@@ -346,21 +346,6 @@ function setupSecurityMiddleware(app: express.Application, options?: ExpressAppO
 }
 
 /**
- * Validates a redirect_uri for OAuth auto-registration.
- *
- * Delegates to {@link parseClientRedirectUri} so auto-registration and the OAuth
- * callback share one definition of an acceptable redirect target: HTTPS (any host),
- * HTTP on loopback only, or a private-use URI scheme (RFC 8252 §7.1). Dangerous
- * schemes (`javascript:`, `data:`, `file:`, …) are rejected. This prevents
- * open-redirect attacks (CWE-601) and XSS via crafted URIs.
- *
- * @returns `true` if the URI is safe, `false` otherwise
- */
-function isValidRedirectUri(uri: string): boolean {
-  return parseClientRedirectUri(uri) !== null;
-}
-
-/**
  * Creates middleware that auto-registers unknown OAuth clients at /authorize.
  *
  * Handles two common scenarios:
@@ -392,7 +377,7 @@ function createClientAutoRegistration(provider: OAuthServerProvider): express.Re
       }
 
       // Validate redirect_uri scheme to prevent open-redirect attacks (CWE-601)
-      if (!isValidRedirectUri(redirectUri)) {
+      if (parseClientRedirectUri(redirectUri) === null) {
         logger.warn("Rejected auto-registration for client %s: invalid redirect_uri scheme", clientId);
         next();
         return;
