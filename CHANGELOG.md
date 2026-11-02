@@ -247,6 +247,8 @@ here when you upgrade from 1.2.
   implementation in `oauth/client-auth`.
 - Discovery judges private addresses with the same list as the SSRF-safe fetch; login redirect pages, refusal texts, default
   scopes, clock tolerance and token digests each have one implementation.
+- `createOAuthProviderCore` only wires the authorization server together now; authorization codes, the client store, pending
+  sign-ins and the credential login are modules of their own.
 
 ### Dependencies
 

@@ -8,7 +8,11 @@
  * @module server/auth/oauth/sign-in
  */
 
+import type { Response } from "express";
+import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import { logAuditEvent } from "../../../logger/audit/index.js";
+import type { LoginMethodDescriptor } from "../login.js";
+import type { RevalidatePrincipal } from "./token-store.js";
 
 /**
  * What an authorization request asked for. Captured once at `/authorize` (where the SDK has
@@ -52,6 +56,38 @@ export interface LoginTransaction extends AuthorizationRequest {
    */
   readonly browserBinding?: string | undefined;
   readonly createdAt: number;
+}
+
+/** The authorization requests whose login page is showing, which every way of signing in works on. */
+export interface PendingSignIns {
+  /** The pending sign-in a login-page form belongs to, or `undefined` when unknown or expired. */
+  pending(key: string): LoginTransaction | undefined;
+  /** Files a new pending sign-in. */
+  begin(key: string, txn: LoginTransaction): void;
+  /** Restarts the clock of a pending sign-in — the person is on their way to the provider. */
+  extend(key: string, txn: LoginTransaction): void;
+  /**
+   * The login page of a pending sign-in.
+   *
+   * @param activeMethod - The credential method to show first
+   * @param message - What went wrong, when showing it again
+   */
+  page(txn: LoginTransaction, activeMethod?: LoginMethodDescriptor, message?: string): string;
+  /**
+   * Completes a pending sign-in: issues this server's authorization code for the principal
+   * and returns where to send the browser. One sign-in per authorization request.
+   */
+  complete(
+    key: string,
+    request: AuthorizationRequest,
+    redirectUrl: URL,
+    via: string,
+    authInfo: AuthInfo,
+    revalidate: RevalidatePrincipal | undefined,
+    res: Response,
+  ): string;
+  /** Drops sign-ins nobody finished. */
+  evictExpired(): void;
 }
 
 /**

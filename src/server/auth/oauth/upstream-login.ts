@@ -30,12 +30,11 @@ import {
   formValue,
   loginTransactionKey,
   type AuthorizationRequest,
-  type LoginTransaction,
   SIGN_IN_FOREIGN_BROWSER_TEXT,
   SIGN_IN_UNKNOWN_TEXT,
+  type PendingSignIns,
 } from "./sign-in.js";
 import { BoundedMap } from "./state.js";
-import type { RevalidatePrincipal } from "./token-store.js";
 import { LoginDeniedError } from "./types.js";
 import type { ProviderConnection, ResolvedProvider, UpstreamLogin, UpstreamLoginConfig } from "./types.js";
 
@@ -61,32 +60,6 @@ interface PendingUpstreamLogin extends AuthorizationRequest {
   readonly codeVerifier?: string | undefined;
   readonly nonce?: string | undefined;
   readonly createdAt: number;
-}
-
-/**
- * The pending sign-ins, which the engine keeps: a provider sign-in is one way of
- * completing them, next to the credential forms on the same login page.
- */
-export interface PendingSignIns {
-  /** The pending sign-in a login-page form belongs to, or `undefined` when unknown or expired. */
-  pending(key: string): LoginTransaction | undefined;
-  /** Restarts the clock of a pending sign-in — the person is on their way to the provider. */
-  extend(key: string, txn: LoginTransaction): void;
-  /** The login page of a pending sign-in again, with what went wrong. */
-  page(txn: LoginTransaction, message: string): string;
-  /**
-   * Completes a pending sign-in: issues this server's authorization code for the principal
-   * and returns where to send the browser. One sign-in per authorization request.
-   */
-  complete(
-    key: string,
-    request: AuthorizationRequest,
-    redirectUrl: URL,
-    via: string,
-    authInfo: AuthInfo,
-    revalidate: RevalidatePrincipal | undefined,
-    res: Response,
-  ): string;
 }
 
 /** Dependencies of {@link createUpstreamLogin}. */
@@ -187,6 +160,7 @@ export function createUpstreamLogin(deps: UpstreamLoginDeps): UpstreamLoginHandl
               .send(
                 signIns.page(
                   txn,
+                  undefined,
                   `Sign-in with ${prov.displayName} is not available right now. Please try again in a moment.`,
                 ),
               );
@@ -361,7 +335,10 @@ export function createUpstreamLogin(deps: UpstreamLoginDeps): UpstreamLoginHandl
     ): void => {
       logger.warn(LogMessages.UPSTREAM_REJECTED, prov.name, reason);
       auditLoginRejected({ method: "provider", provider: prov.name, client: pending.clientId, reason }, outcome);
-      res.status(status).type("html").send(signIns.page(txn, message));
+      res
+        .status(status)
+        .type("html")
+        .send(signIns.page(txn, undefined, message));
     };
     const failed = `Sign-in with ${prov.displayName} ${GENERIC_UPSTREAM_FAILURE}`;
 
