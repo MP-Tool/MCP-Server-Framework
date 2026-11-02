@@ -28,6 +28,7 @@ here when you upgrade from 1.2.
 - **Token store**: server-issued opaque tokens, stored only as SHA-256 digests, bound to client and resource. Refresh
   tokens rotate on every use, and replaying a rotated one revokes the whole grant.
 - **`private_key_jwt`** (RFC 7523): clients authenticate with a signed assertion instead of a shared secret.
+- **`client_credentials`** (OAuth 2.1): non-interactive tokens for pre-registered machine clients, including revocation.
 
 ### Security
 
