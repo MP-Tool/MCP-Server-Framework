@@ -5,6 +5,7 @@
  */
 
 import { InvalidGrantError, ServerError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
+import { isLocalHost } from "../../../utils/string-helpers.js";
 
 export const OAUTH_FETCH_TIMEOUT_MS = 10_000;
 
@@ -62,8 +63,8 @@ export function parseClientRedirectUri(uri: string): URL | null {
 
   // HTTP is only safe on loopback interfaces (RFC 8252 §8.3).
   if (url.protocol === "http:") {
-    const isLoopback = url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "::1";
-    return isLoopback ? url : null;
+    // `URL.hostname` keeps the brackets of an IPv6 literal (`[::1]`), which isLocalHost knows.
+    return isLocalHost(url.hostname) ? url : null;
   }
 
   // HTTPS (any host) and private-use URI schemes (RFC 8252 §7.1) are accepted.

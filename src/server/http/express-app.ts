@@ -59,6 +59,7 @@ import {
   MCP_HEADERS,
   SESSION_ID_QUERY_PARAMS,
 } from "../transport/constants.js";
+import { isLocalHost } from "../../utils/string-helpers.js";
 import type { SessionFactory } from "../transport/types.js";
 import type { StreamableHttpTransportOptions } from "../transport/streamable-http/index.js";
 import type { ReadinessConfig } from "../server-options.js";
@@ -317,8 +318,7 @@ function setupSecurityMiddleware(app: express.Application, options?: ExpressAppO
         try {
           const url = new URL(origin);
           if (url.protocol !== "http:") return false;
-          const host = url.hostname;
-          return host !== "localhost" && host !== "127.0.0.1" && host !== "::1";
+          return !isLocalHost(url.hostname);
         } catch {
           return false;
         }

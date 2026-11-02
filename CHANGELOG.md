@@ -142,6 +142,9 @@ here when you upgrade from 1.2.
 - **`require()` and `mcp-server-framework/package.json` work**: the `exports` map only had an `import` condition, so
   both failed with `ERR_PACKAGE_PATH_NOT_EXPORTED`. Each entry now has a `default` condition, and the package is
   still ESM: `require()` needs a Node version with `require(esm)`, which all supported versions have.
+- **IPv6 loopback is recognised**: `new URL("http://[::1]:3000").hostname` is `[::1]`, so the `=== "::1"` comparisons never
+  matched, and client redirects, OIDC discovery and the CORS credential warning treated it as a remote host. All use
+  `isLocalHost` now.
 
 ### Changed
 

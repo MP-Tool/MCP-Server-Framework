@@ -19,7 +19,7 @@
  */
 
 import { logger as baseLogger } from "../../../logger/index.js";
-import { stripTrailingSlashes } from "../../../utils/string-helpers.js";
+import { isLocalHost, stripTrailingSlashes } from "../../../utils/string-helpers.js";
 import { assertJsonContentType, OAUTH_FETCH_TIMEOUT_MS } from "./http.js";
 
 // ============================================================================
@@ -144,7 +144,7 @@ function validateDiscoveryUrl(url: string): void {
   }
 
   // Scheme validation: only https in production, http only for localhost
-  const isLocalhost = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1" || parsed.hostname === "::1";
+  const isLocalhost = isLocalHost(parsed.hostname);
   if (parsed.protocol === "http:" && !isLocalhost) {
     throw new Error(`OIDC discovery URL must use HTTPS: ${url}. ` + `HTTP is only allowed for localhost development.`);
   }
