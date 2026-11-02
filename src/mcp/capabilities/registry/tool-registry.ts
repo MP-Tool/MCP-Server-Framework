@@ -16,7 +16,8 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
 import type { ToolDefinition, ToolContext, ToolProvider, AuditToolIoLevel } from "../../types/index.js";
-import { SecretScrubber } from "../../../logger/index.js";
+import { secretScrubber } from "../../../utils/scrubbing/index.js";
+import type { SecretScrubber } from "../../../logger/index.js";
 import { scrubCallToolResult, scrubThrownError } from "./result-scrub.js";
 import { JsonRpcErrorCode } from "../../../errors/index.js";
 import { MCP_ATTRIBUTES } from "../../../telemetry/index.js";
@@ -91,12 +92,6 @@ interface ToolCall {
 /** Max serialized size (chars) of the `full`-level result body before it is truncated. */
 const AUDIT_RESULT_MAX_CHARS = 8_192;
 
-/** Lazily-created base scrubber used for the audit when result scrubbing is disabled. */
-let baseAuditScrubber: SecretScrubber | undefined;
-function auditScrubberOf(configured: SecretScrubber | undefined): SecretScrubber {
-  return configured ?? (baseAuditScrubber ??= new SecretScrubber());
-}
-
 /**
  * Merge `patch` into the per-call audit accumulator: array-valued keys are **appended** (so
  * repeated `{ affected: [...] }` calls accumulate), other keys replace.
@@ -147,7 +142,8 @@ function buildAuditDetail(
 ): Record<string, unknown> {
   const detail: Record<string, unknown> = { durationMs };
   try {
-    const scrubber = auditScrubberOf(resultScrubber);
+    // The audit stays scrubbed when result scrubbing is disabled.
+    const scrubber = resultScrubber ?? secretScrubber;
     if (level !== "off") {
       detail.input = scrubber.scrubObject(args);
       if (result) detail.result = summarizeResult(result, level, scrubber);

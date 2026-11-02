@@ -38,6 +38,7 @@ import { formatZodIssues } from "../../../utils/zod-helpers.js";
 import { logger as baseLogger } from "../../../logger/index.js";
 import type { Logger } from "../../../logger/index.js";
 import { errorMessage } from "../../../utils/error-helpers.js";
+import { interpolate, uriTemplateVariables } from "../../../utils/string-helpers.js";
 
 const logger = baseLogger.child({ component: "resource-registry" });
 
@@ -443,7 +444,7 @@ export class ResourceRegistry implements ResourceProvider {
         const raw = await template.read(params, ResourceRegistry.buildResourceContext(extra));
 
         // Construct URI from template for the response
-        const uri = template.uriTemplate.replace(/\{(\w+)\}/g, (_, key) => params[key] ?? `{${key}}`);
+        const uri = interpolate(template.uriTemplate, params);
 
         return ResourceRegistry.emitResourceContents(uri, raw, template.mimeType, resultScrubber);
       },
@@ -549,18 +550,6 @@ export class ResourceRegistry implements ResourceProvider {
   }
 
   /**
-   * Extracts variable names from a URI template string (RFC 6570).
-   *
-   * @param uriTemplate - URI template pattern (e.g., 'notes://note/{noteId}')
-   * @returns Array of variable names (e.g., ['noteId'])
-   */
-  private static extractUriTemplateVariables(uriTemplate: string): string[] {
-    const matches = uriTemplate.matchAll(/\{(\w+)\}/g);
-    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- group 1 is required, always present on a match.
-    return [...matches].map((m) => m[1]!);
-  }
-
-  /**
    * Bridges framework's unified `complete(argName, argValue)` callback to SDK's
    * per-variable `{ [variable]: (value) => string[] }` format.
    *
@@ -571,10 +560,9 @@ export class ResourceRegistry implements ResourceProvider {
     uriTemplate: string,
     complete: CompletionCallback,
   ): Record<string, (value: string) => string[] | Promise<string[]>> {
-    const variables = ResourceRegistry.extractUriTemplateVariables(uriTemplate);
     const callbacks: Record<string, (value: string) => string[] | Promise<string[]>> = {};
 
-    for (const variable of variables) {
+    for (const variable of uriTemplateVariables(uriTemplate)) {
       callbacks[variable] = safeComplete(complete, variable, logger);
     }
 

@@ -13,7 +13,8 @@ import { TextFormatter } from "./formatters/text-formatter.js";
 import { JsonFormatter } from "./formatters/json-formatter.js";
 import { ConsoleWriter } from "./writers/console-writer.js";
 import { FileWriter } from "./writers/file-writer.js";
-import { SecretScrubber } from "../utils/scrubbing/secret-scrubber.js";
+import { secretScrubber as defaultSecretScrubber } from "../utils/scrubbing/secret-scrubber.js";
+import type { SecretScrubber } from "../utils/scrubbing/secret-scrubber.js";
 import { InjectionGuard } from "./injection-guard.js";
 import { MAX_CHILD_LOGGER_CACHE_SIZE } from "./core/constants.js";
 import { errorMessage } from "../utils/error-helpers.js";
@@ -146,7 +147,7 @@ export class LoggerResources {
       : null;
 
     // Security components
-    this.secretScrubber = deps.secretScrubber ?? new SecretScrubber();
+    this.secretScrubber = deps.secretScrubber ?? defaultSecretScrubber;
     this.injectionGuard = deps.injectionGuard ?? new InjectionGuard();
   }
 

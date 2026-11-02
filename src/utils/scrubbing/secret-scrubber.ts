@@ -741,20 +741,20 @@ export class SecretScrubber {
 export type SecretScrubberConfig = boolean | SecretScrubberOptions;
 
 /**
+ * Default secret scrubber instance.
+ */
+export const secretScrubber = new SecretScrubber();
+
+/**
  * Build a `SecretScrubber` from a {@link SecretScrubberConfig}. Returns
  * `undefined` when scrubbing is disabled — callers skip their scrub stage
  * entirely in that case.
  */
 export function createSecretScrubber(config: SecretScrubberConfig | undefined): SecretScrubber | undefined {
   if (config === false) return undefined;
-  if (config === true || config === undefined) return new SecretScrubber();
+  if (config === true || config === undefined) return secretScrubber;
   return new SecretScrubber(config);
 }
-
-/**
- * Default secret scrubber instance.
- */
-export const secretScrubber = new SecretScrubber();
 
 /**
  * Scrub string content by declared mimeType — shared by every registry that stores

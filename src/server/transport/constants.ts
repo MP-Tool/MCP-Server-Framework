@@ -133,8 +133,3 @@ export const SSE_EVENTS = {
 // ============================================================================
 // Session Display
 // ============================================================================
-
-/**
- * Number of characters to display for shortened session IDs in logs.
- */
-export const SESSION_ID_DISPLAY_LENGTH = 8;

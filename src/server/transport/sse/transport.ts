@@ -27,7 +27,8 @@ import { logger as baseLogger } from "../../../logger/index.js";
 import { TRANSPORT_LOG_COMPONENTS, SSE_EVENTS } from "../constants.js";
 import { startSseKeepalive } from "../sse-keepalive.js";
 import { toError } from "../../../utils/error-helpers.js";
-import { sendJsonRpcError, shortId } from "../json-rpc-response.js";
+import { sendJsonRpcError } from "../json-rpc-response.js";
+import { truncateId } from "../../../utils/string-helpers.js";
 
 /**
  * Response object that may have a flush method added by middleware.
@@ -167,7 +168,7 @@ export class SseTransport implements Transport {
    */
   async handlePostMessage(req: Request, res: Response, rawBody: unknown): Promise<void> {
     if (this._closed) {
-      logger.warn(LogMessages.MESSAGE_REJECTED_CLOSED, shortId(this._sessionId));
+      logger.warn(LogMessages.MESSAGE_REJECTED_CLOSED, truncateId(this._sessionId));
       sendJsonRpcError(
         res,
         HttpStatus.BAD_REQUEST,
@@ -181,7 +182,7 @@ export class SseTransport implements Transport {
     // else at error level, body included. The rejection does not echo the body either.
     const parsed = JSONRPCMessageSchema.safeParse(rawBody);
     if (!parsed.success) {
-      logger.warn(LogMessages.MESSAGE_INVALID, shortId(this._sessionId));
+      logger.warn(LogMessages.MESSAGE_INVALID, truncateId(this._sessionId));
       sendJsonRpcError(
         res,
         HttpStatus.BAD_REQUEST,
@@ -210,7 +211,7 @@ export class SseTransport implements Transport {
       }
     } catch (error) {
       const err = toError(error);
-      logger.error(LogMessages.MESSAGE_PROCESSING_ERROR, shortId(this._sessionId), err.message);
+      logger.error(LogMessages.MESSAGE_PROCESSING_ERROR, truncateId(this._sessionId), err.message);
       this.onerror?.(err);
       sendJsonRpcError(
         res,

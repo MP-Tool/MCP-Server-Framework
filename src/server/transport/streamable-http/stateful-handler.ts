@@ -25,7 +25,8 @@ import { TRANSPORT_LOG_COMPONENTS, MCP_HEADERS, SESSION_ID_QUERY_PARAMS } from "
 import { startSseKeepalive } from "../sse-keepalive.js";
 import type { TransportRequestHandler } from "./transport.js";
 
-import { sendJsonRpcError, shortId } from "../json-rpc-response.js";
+import { sendJsonRpcError } from "../json-rpc-response.js";
+import { truncateId } from "../../../utils/string-helpers.js";
 
 const logger = baseLogger.child({
   component: TRANSPORT_LOG_COMPONENTS.STREAMABLE_HTTP,
@@ -92,7 +93,7 @@ export class StatefulHandler implements TransportRequestHandler {
     // Existing session → delegate to SDK transport
     const transport = this.getTransport(sessionId, req);
     if (!transport) {
-      logger.warn(LogMessages.POST_SESSION_NOT_FOUND, shortId(sessionId));
+      logger.warn(LogMessages.POST_SESSION_NOT_FOUND, truncateId(sessionId));
       res.status(HttpStatus.NOT_FOUND).send(TransportErrorMessage.SESSION_NOT_FOUND);
       return;
     }
@@ -100,7 +101,7 @@ export class StatefulHandler implements TransportRequestHandler {
     this.sessionManager.touch(sessionId);
 
     const method = req.body?.method || "unknown";
-    logger.trace(LogMessages.POST_MESSAGE, shortId(sessionId), method);
+    logger.trace(LogMessages.POST_MESSAGE, truncateId(sessionId), method);
 
     await transport.handleRequest(req, res, req.body);
   }
@@ -120,14 +121,14 @@ export class StatefulHandler implements TransportRequestHandler {
 
     const transport = this.getTransport(sessionId, req);
     if (!transport) {
-      logger.warn(LogMessages.GET_SESSION_NOT_FOUND, shortId(sessionId));
+      logger.warn(LogMessages.GET_SESSION_NOT_FOUND, truncateId(sessionId));
       res.status(HttpStatus.NOT_FOUND).send(TransportErrorMessage.SESSION_NOT_FOUND_REINIT);
       return;
     }
 
     this.sessionManager.touch(sessionId);
 
-    logger.trace(LogMessages.GET_SSE_OPENED, shortId(sessionId));
+    logger.trace(LogMessages.GET_SSE_OPENED, truncateId(sessionId));
 
     /* v8 ignore start - SDK SSE stream handling */
     try {
@@ -219,7 +220,7 @@ export class StatefulHandler implements TransportRequestHandler {
         ...(scopedEventStore !== undefined && { eventStore: scopedEventStore }),
         onsessioninitialized: (sessionId: string) => {
           releaseSlot();
-          logger.trace(LogMessages.SESSION_INITIALIZED, shortId(sessionId));
+          logger.trace(LogMessages.SESSION_INITIALIZED, truncateId(sessionId));
           registerSession(
             this.sessionManager,
             req,

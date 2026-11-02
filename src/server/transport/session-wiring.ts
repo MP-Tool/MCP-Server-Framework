@@ -26,7 +26,8 @@ import { logSecurityEvent } from "../middleware/logging.js";
 import type { Logger } from "../../logger/index.js";
 import { authIdentityKey } from "../../utils/auth-identity.js";
 import { errorMessage } from "../../utils/error-helpers.js";
-import { sendJsonRpcError, shortId } from "./json-rpc-response.js";
+import { sendJsonRpcError } from "./json-rpc-response.js";
+import { truncateId } from "../../utils/string-helpers.js";
 
 const LogMessages = {
   SESSION_LIMIT_REACHED: "Session limit reached, refusing a new %s session",
@@ -99,7 +100,7 @@ export function registerSession(
   const auth = buildSessionAuth(req);
   const session = sessionManager.create({ ...newSession, ...(auth !== undefined && { auth }) });
   if (!session) {
-    logger.warn(LogMessages.SESSION_REFUSED, shortId(newSession.id));
+    logger.warn(LogMessages.SESSION_REFUSED, truncateId(newSession.id));
     void takeDown(newSession, logger);
   }
   return session;
@@ -133,7 +134,7 @@ export function findOwnSession(sessionManager: SessionManager, sessionId: string
     logSecurityEvent(LogMessages.FOREIGN_PRINCIPAL, {
       method: req.method,
       path: req.path,
-      sessionId: shortId(sessionId),
+      sessionId: truncateId(sessionId),
     });
     return undefined;
   }

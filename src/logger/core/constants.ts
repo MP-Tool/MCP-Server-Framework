@@ -85,11 +85,6 @@ export const DEFAULT_SERVICE_NAME = "mcp-server";
 // ============================================================================
 
 /**
- * Maximum length for truncated session/request IDs in text logs.
- */
-export const ID_DISPLAY_LENGTH = 8;
-
-/**
  * Padding for log level alignment in text format.
  */
 export const LEVEL_PAD_LENGTH = 5;

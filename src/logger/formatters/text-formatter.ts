@@ -10,7 +10,7 @@
 
 import * as util from "node:util";
 import type { LogContext, LogFormatter, LogEntryParams } from "../core/types.js";
-import { ID_DISPLAY_LENGTH, LEVEL_PAD_LENGTH } from "../core/constants.js";
+import { LEVEL_PAD_LENGTH } from "../core/constants.js";
 import { truncateId } from "../../utils/string-helpers.js";
 
 /**
@@ -99,14 +99,14 @@ export class TextFormatter implements LogFormatter {
     const parts: string[] = [];
 
     if (context.sessionId) {
-      parts.push(truncateId(context.sessionId, ID_DISPLAY_LENGTH));
+      parts.push(truncateId(context.sessionId));
     }
 
     if (context.requestId) {
       if (parts.length > 0) {
-        parts.push(truncateId(context.requestId, ID_DISPLAY_LENGTH));
+        parts.push(truncateId(context.requestId));
       } else {
-        parts.push(`Req:${truncateId(context.requestId, ID_DISPLAY_LENGTH)}`);
+        parts.push(`Req:${truncateId(context.requestId)}`);
       }
     }
 
@@ -115,7 +115,7 @@ export class TextFormatter implements LogFormatter {
     }
 
     if (context.traceId) {
-      parts.push(`T:${truncateId(context.traceId, ID_DISPLAY_LENGTH)}`);
+      parts.push(`T:${truncateId(context.traceId)}`);
     }
 
     return parts.join(":");

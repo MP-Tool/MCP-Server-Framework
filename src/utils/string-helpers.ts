@@ -107,6 +107,19 @@ export function truncateId(id: string, length = DEFAULT_ID_DISPLAY_LENGTH): stri
   return id.substring(0, length);
 }
 
+/**
+ * The variable names of a URI template (RFC 6570 simple variables).
+ *
+ * @example
+ * ```typescript
+ * uriTemplateVariables('notes://note/{noteId}')
+ * // ['noteId']
+ * ```
+ */
+export function uriTemplateVariables(uriTemplate: string): string[] {
+  return [...uriTemplate.matchAll(INTERPOLATION_REGEX)].flatMap((match) => match[1] ?? []);
+}
+
 // ============================================================================
 // Byte Size Parsing
 // ============================================================================

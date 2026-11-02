@@ -44,6 +44,7 @@ import { logSecurityEvent } from "./logging.js";
 import { createFailureBudget } from "./failure-budget.js";
 import { errorMessage } from "../../utils/error-helpers.js";
 import { sendJsonRpcError } from "../transport/json-rpc-response.js";
+import { missingScopes } from "../../utils/scopes.js";
 
 // `req.auth` is augmented onto Express by the SDK's bearer-auth module (imported above).
 // We add the consumer seam for injecting a pre-built AuthContext (e.g. a custom OIDC bridge);
@@ -241,7 +242,7 @@ async function applyOnAuthenticated(
  * @returns Why the token falls short, or `undefined` once `req.auth` is set
  */
 async function completeAuth(req: Request, authInfo: AuthInfo, flow: AuthFlow): Promise<string | undefined> {
-  const missing = flow.scopeList?.filter((scope) => !authInfo.scopes.includes(scope)) ?? [];
+  const missing = missingScopes(flow.scopeList ?? [], authInfo.scopes);
   if (missing.length > 0) return `Missing required scopes: ${missing.join(", ")}`;
   req.auth = await applyOnAuthenticated(authInfo, flow.onAuthenticated);
   return undefined;

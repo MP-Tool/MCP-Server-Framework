@@ -18,19 +18,6 @@
 // ============================================================================
 
 /**
- * Validate that a definition name is a non-empty string.
- *
- * @param name - The name value to validate
- * @param type - Definition type for error context (e.g., 'Tool', 'Resource')
- * @throws TypeError if name is not a non-empty string
- */
-export function validateName(name: unknown, type: string): asserts name is string {
-  if (typeof name !== "string" || name.trim().length === 0) {
-    throw new TypeError(`${type} definition requires a non-empty 'name', received: ${String(name)}`);
-  }
-}
-
-/**
  * Validate that a string field is non-empty.
  *
  * @param value - The value to validate
@@ -126,6 +113,6 @@ export function validateEnum(
  * @param type - Definition type for error context (e.g., 'Tool', 'Resource')
  */
 export function validateDefinitionBase(definition: { name: unknown; description: unknown }, type: string): void {
-  validateName(definition.name, type);
+  validateNonEmptyString(definition.name, type, "name");
   validateNonEmptyString(definition.description, type, "description");
 }

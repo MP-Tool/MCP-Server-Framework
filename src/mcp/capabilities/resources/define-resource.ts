@@ -18,6 +18,7 @@ import {
   validateFunction,
   validateZodSchema,
 } from "../../../utils/index.js";
+import { uriTemplateVariables } from "../../../utils/string-helpers.js";
 
 // ============================================================================
 // Factory Functions
@@ -144,7 +145,7 @@ export function defineResourceTemplate<TInput extends z.ZodObject = z.ZodObject>
     validateZodSchema(definition.input, "ResourceTemplate", "input");
 
     // Validate URI template variables match schema fields
-    const uriVars = [...definition.uriTemplate.matchAll(/\{(\w+)\}/g)].map((m) => m[1] ?? "");
+    const uriVars = uriTemplateVariables(definition.uriTemplate);
     const schemaKeys = Object.keys(definition.input.shape);
 
     const missingInSchema = uriVars.filter((v) => !schemaKeys.includes(v));

@@ -339,9 +339,9 @@ function parseContent(content: string, format: ConfigFileFormat, filePath: strin
       case "toml":
         return tomlParse(content);
       case "yaml":
-        return parseYamlSafe(content);
+        return requireMapping(yamlParse(content), filePath);
       case "json":
-        return parseJsonSafe(content);
+        return requireMapping(JSON.parse(content), filePath);
     }
   } catch (cause) {
     if (cause instanceof ConfigurationError) throw cause;
@@ -350,41 +350,19 @@ function parseContent(content: string, format: ConfigFileFormat, filePath: strin
 }
 
 /**
- * Parse YAML content with type guard.
- *
- * YAML can parse to scalars, arrays, or null — we require a mapping (object).
+ * A parsed config file has to be a mapping: YAML and JSON can also parse to scalars, arrays or
+ * null. TOML cannot.
  */
-function parseYamlSafe(content: string): Record<string, unknown> {
-  const result: unknown = yamlParse(content);
-
-  if (result === null || result === undefined || typeof result !== "object" || Array.isArray(result)) {
+function requireMapping(parsed: unknown, filePath: string): Record<string, unknown> {
+  if (parsed === null || parsed === undefined || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw ConfigurationError.fileParseFailed(
-      "config",
+      filePath,
       new Error("Config file must contain a mapping (object), not a scalar or array"),
     );
   }
 
   // @type-narrowing — runtime check above validates object type, but TS keeps `unknown`
-  return result as Record<string, unknown>;
-}
-
-/**
- * Parse JSON content with type guard.
- *
- * `JSON.parse()` can return any JSON value — we require a plain object.
- */
-function parseJsonSafe(content: string): Record<string, unknown> {
-  const result: unknown = JSON.parse(content);
-
-  if (result === null || result === undefined || typeof result !== "object" || Array.isArray(result)) {
-    throw ConfigurationError.fileParseFailed(
-      "config",
-      new Error("Config file must contain a JSON object, not a scalar or array"),
-    );
-  }
-
-  // @type-narrowing — runtime check above validates object type, but TS keeps `unknown`
-  return result as Record<string, unknown>;
+  return parsed as Record<string, unknown>;
 }
 
 // ============================================================================

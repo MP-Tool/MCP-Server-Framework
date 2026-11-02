@@ -12,6 +12,7 @@
 import { AuthorizationError } from "../../../errors/index.js";
 import { auditActor, logAuditEvent } from "../../../logger/audit/index.js";
 import type { Logger } from "../../../logger/index.js";
+import { missingScopes } from "../../../utils/scopes.js";
 
 // ============================================================================
 // Types
@@ -102,7 +103,7 @@ export function checkScopes(
   }
 
   const tokenScopes = subject.scopes ?? [];
-  const missing = requiredScopes.filter((s) => !tokenScopes.includes(s));
+  const missing = missingScopes(requiredScopes, tokenScopes);
 
   if (missing.length > 0) {
     logger.warn(AUTH_SCOPE_DENIED, type, name, requiredScopes.join(","), tokenScopes.join(","));
@@ -137,6 +138,5 @@ export function isPermitted(
 ): boolean {
   const subject = scopeSubject(authInfo, anonymousScopes);
   if (!subject) return true;
-  const tokenScopes = subject.scopes ?? [];
-  return requiredScopes.every((s) => tokenScopes.includes(s));
+  return missingScopes(requiredScopes, subject.scopes ?? []).length === 0;
 }

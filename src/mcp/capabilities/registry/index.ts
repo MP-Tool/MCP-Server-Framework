@@ -24,7 +24,7 @@ export { ToolRegistry, globalToolRegistry } from "./tool-registry.js";
 // Tool-Result Secret Scrubbing (central redaction boundary)
 // ─────────────────────────────────────────────────────────────────────────────
 
-export { createResultScrubber, type ScrubToolResultsConfig } from "./result-scrub.js";
+export { type ScrubToolResultsConfig } from "./result-scrub.js";
 export { resolveScrubConfig } from "./resolve-scrub-config.js";
 
 // ─────────────────────────────────────────────────────────────────────────────

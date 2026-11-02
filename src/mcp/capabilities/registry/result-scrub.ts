@@ -28,7 +28,7 @@ import type { TaskStore } from "@modelcontextprotocol/sdk/experimental/tasks/int
 import type { CallToolResult, Result, Task } from "@modelcontextprotocol/sdk/types.js";
 import type { Logger } from "../../../logger/index.js";
 import { ScrubberError } from "../../../logger/core/index.js";
-import { SecretScrubber, createSecretScrubber, REDACTED_VALUE } from "../../../utils/scrubbing/index.js";
+import { SecretScrubber, REDACTED_VALUE } from "../../../utils/scrubbing/index.js";
 import type { SecretScrubberConfig } from "../../../utils/scrubbing/index.js";
 
 /**
@@ -36,13 +36,6 @@ import type { SecretScrubberConfig } from "../../../utils/scrubbing/index.js";
  * {@link SecretScrubberConfig} shape under its `createServer`-option name.
  */
 export type ScrubToolResultsConfig = SecretScrubberConfig;
-
-/**
- * Build the per-server `SecretScrubber` from the consumer-facing config —
- * the shared `createSecretScrubber` factory under its tool-result name.
- * Returns `undefined` when scrubbing is disabled.
- */
-export const createResultScrubber = createSecretScrubber;
 
 /**
  * Purge known secret literals from text — values the object-level scrub

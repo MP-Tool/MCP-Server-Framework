@@ -36,6 +36,7 @@
 
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import { AuthenticationError, AuthorizationError } from "../../errors/categories/auth.js";
+import { missingScopes } from "../../utils/scopes.js";
 
 // ============================================================================
 // Throwing Guards
@@ -73,8 +74,7 @@ export function requireScope(authInfo: AuthInfo | undefined, scope: string): voi
  */
 export function requireScopes(authInfo: AuthInfo | undefined, scopes: string[]): void {
   requireAuth(authInfo);
-  const missing = scopes.filter((s) => !authInfo.scopes.includes(s));
-  if (missing.length > 0) {
+  if (missingScopes(scopes, authInfo.scopes).length > 0) {
     throw AuthorizationError.insufficientScope(scopes, authInfo.scopes);
   }
 }
@@ -97,7 +97,7 @@ export function hasScope(authInfo: AuthInfo | undefined, scope: string): boolean
  */
 export function hasAllScopes(authInfo: AuthInfo | undefined, scopes: string[]): boolean {
   if (!authInfo) return false;
-  return scopes.every((s) => authInfo.scopes.includes(s));
+  return missingScopes(scopes, authInfo.scopes).length === 0;
 }
 
 /**

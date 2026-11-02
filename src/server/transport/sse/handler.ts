@@ -21,7 +21,8 @@ import { SESSION_CLOSE_REASONS } from "../../session/index.js";
 import type { SessionManager } from "../../session/index.js";
 import { abandonSession, closeSession, findOwnSession, refuseWhenFull, registerSession } from "../session-wiring.js";
 import { once } from "../../../utils/once.js";
-import { sendJsonRpcError, shortId } from "../json-rpc-response.js";
+import { sendJsonRpcError } from "../json-rpc-response.js";
+import { truncateId } from "../../../utils/string-helpers.js";
 
 const logger = baseLogger.child({ component: TRANSPORT_LOG_COMPONENTS.SSE });
 
@@ -159,7 +160,7 @@ export class SseRequestHandler {
 
     const session = findOwnSession(this.sessionManager, sessionId, req);
     if (!session || session.transport.type !== "sse") {
-      logger.warn(LogMessages.POST_REJECTED_SESSION_NOT_FOUND, endpoint, shortId(sessionId));
+      logger.warn(LogMessages.POST_REJECTED_SESSION_NOT_FOUND, endpoint, truncateId(sessionId));
       res.status(HttpStatus.NOT_FOUND).send(TransportErrorMessage.SESSION_NOT_FOUND);
       return;
     }
@@ -169,7 +170,7 @@ export class SseRequestHandler {
 
     try {
       const method = req.body?.method || "unknown";
-      logger.debug(LogMessages.POST_MESSAGE, endpoint, shortId(sessionId), method);
+      logger.debug(LogMessages.POST_MESSAGE, endpoint, truncateId(sessionId), method);
       // @transport-downcast — Sessions in this handler are exclusively created with SSE transport
       const transport = session.transport.instance as SseTransport;
       await transport.handlePostMessage(req, res, req.body);

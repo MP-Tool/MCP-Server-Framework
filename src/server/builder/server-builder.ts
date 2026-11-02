@@ -27,7 +27,7 @@ import type { ServerOptions } from "../server-options.js";
 import { BuilderLogMessages, BUILDER_LOG_COMPONENT } from "./constants.js";
 import { McpServerInstance } from "../server-instance.js";
 import { McpSessionFactory } from "../session/session-factory.js";
-import { createResultScrubber } from "../../mcp/capabilities/registry/index.js";
+import { createSecretScrubber } from "../../utils/scrubbing/index.js";
 import { getFrameworkConfig } from "../../config/index.js";
 import { validateBuilderState } from "./validation.js";
 import type { ValidatedServerOptions } from "./validation.js";
@@ -160,7 +160,7 @@ export class McpServerBuilder implements ServerBuilder {
 
     // Central secret-redaction boundary — one scrubber per server build,
     // shared by every session's tool/task-tool binding. Default ON.
-    const resultScrubber = createResultScrubber(options.scrubToolResults);
+    const resultScrubber = createSecretScrubber(options.scrubToolResults);
 
     // How much request/response detail the per-call tool.call audit records
     // (explicit option wins over the LOG_AUDIT_TOOL_IO env default).
