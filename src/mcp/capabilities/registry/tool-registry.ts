@@ -225,14 +225,14 @@ export class ToolRegistry extends BaseRegistry<ToolDefinition> implements ToolPr
    * is invariant — `TInput` appears in both covariant (input property) and
    * contravariant (handler parameter) positions via Zod's type mapping.
    * TypeScript requires `as unknown as` because neither `ToolDefinition<TInput>`
-   * nor `ToolDefinition<ZodTypeAny>` sufficiently overlaps with the other.
+   * nor `ToolDefinition<ZodType>` sufficiently overlaps with the other.
    *
    * This is safe because the MCP SDK validates input via the Zod schema
    * at runtime before the handler is invoked.
    *
    * @internal Used by defineTool() — prefer registerOrReplace() for non-generic usage.
    */
-  registerFromFactory<TInput extends z.ZodTypeAny, TOutput extends z.ZodTypeAny>(
+  registerFromFactory<TInput extends z.ZodType, TOutput extends z.ZodType>(
     tool: ToolDefinition<TInput, TOutput>,
   ): boolean {
     // @type-variance — Generic input/output erased for homogeneous storage; SDK validates at runtime
@@ -304,7 +304,8 @@ export class ToolRegistry extends BaseRegistry<ToolDefinition> implements ToolPr
           ...(tool.annotations && { annotations: tool.annotations }),
           ...(tool._meta && { _meta: tool._meta }),
         },
-        (args, extra) => ToolRegistry.handleToolCall(tool, args, extra, binding),
+        // @sdk-constraint — the SDK types args by the erased schema; it has validated them against `tool.input`
+        (args, extra) => ToolRegistry.handleToolCall(tool, args as Record<string, unknown>, extra, binding),
       );
 
       logger.trace(SdkBindingMessages.TOOL_REGISTERED, tool.name);
@@ -452,8 +453,7 @@ export class ToolRegistry extends BaseRegistry<ToolDefinition> implements ToolPr
 
           logger.debug(SdkBindingMessages.TOOL_EXECUTING, tool.name);
 
-          // @sdk-constraint — SDK registerTool erases input schema type; args validated at runtime by SDK
-          const result = await tool.handler(args as Parameters<typeof tool.handler>[0], context);
+          const result = await tool.handler(args, context);
           handlerResult = result; // captured (raw) for the audit trail; the audit scrubs independently
 
           // Record result metadata on span

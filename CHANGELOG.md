@@ -27,6 +27,10 @@ here when you upgrade from 1.2.
 - **The login page is always shown**, also for one provider: it names the client, and continuing is the person's consent.
   A custom `LoginPageRenderer` must render provider buttons as forms posting to `/authorize/upstream`; `?provider=` links
   are gone because they skipped the page. `localForm` is now always passed, with empty `methods` when only providers exist.
+- **Zod 4** replaces Zod 3, which closes the `zod` < 4.6.6 audit finding. Consumer schemas passed to `defineTool` and the like must
+  be Zod 4: use the framework's `z` export, and see the [Zod 4 migration guide](https://zod.dev/v4/changelog). `z.ZodTypeAny` becomes
+  `z.ZodType`, `z.AnyZodObject` becomes `z.ZodObject`, and validation messages read differently. Tool input schemas no longer
+  say `additionalProperties: false`; extra arguments are still dropped. Use `z.strictObject()` to announce that.
 
 ### Added
 
@@ -199,7 +203,7 @@ here when you upgrade from 1.2.
 - **Unknown config-file sections and keys are errors, not warnings** (MP-Tool/komodo-mcp-server#191): a file
   with a typo used to apply everything else. It is now discarded or stops the start, see Fixed. This holds at
   every depth of the framework's sections, and at the top level of a consumer's plain `z.object()` section;
-  below that, and for `.passthrough()`, `.catchall()` or `.refine()`, the consumer's schema decides.
+  below that, and for `z.looseObject()` or `.catchall()`, the consumer's schema decides.
 - **Published types keep their JSDoc**: `removeComments` also stripped the `.d.ts` files, so consumers saw no
   documentation in their editor. The package grows by the comments in the `.js` files as well.
 - `build:prod` starts from an empty `build/`: `tsc` leaves the output of deleted modules behind, so removed files could
@@ -257,7 +261,7 @@ here when you upgrade from 1.2.
   dev: `vite`, `vitest`, `markdown-it`, `source-map-js`, `brace-expansion`.
 - In-range refresh: `express` 5.3.0, `helmet` 8.3.0, `express-rate-limit` 8.7.2, `jose` 6.2.14,
   `yaml` 2.9.1, `eslint` 10.14.0 and plugins, `typedoc` 0.28.20.
-- Still open: `zod` < 4.6.6 (needs the zod 4 migration), dev-only `minimatch` < 11.0.1.
+- Still open: dev-only `minimatch` < 11.0.1.
 - OpenTelemetry on one release line: `sdk-node` was on 0.221 and the exporters and instrumentations on 0.219, which
   installed a second copy of `core`, `resources` and the exporters. All are now pinned to 0.221.0 / 2.10.0: `sdk-node`
   pins its own dependencies exactly, so any range lets a second copy back in, and its types then no longer fit.

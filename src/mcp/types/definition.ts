@@ -87,11 +87,10 @@ export type ToolErrorResult = CallToolResult & { isError: true };
 /**
  * What a tool's handler returns. With an `output` schema that is `structuredContent` in the schema's
  * input shape (the SDK parses it), or an error; without one, `TOutput` stays at its default, whose
- * type is `any`, and any result goes.
+ * input is `unknown`, and any result goes.
  */
-export type ToolResultFor<TOutput extends z.ZodTypeAny> = 0 extends 1 & z.input<TOutput>
-  ? CallToolResult
-  : StructuredToolResult<z.input<TOutput>> | ToolErrorResult;
+export type ToolResultFor<TOutput extends z.ZodType> =
+  unknown extends z.input<TOutput> ? CallToolResult : StructuredToolResult<z.input<TOutput>> | ToolErrorResult;
 
 /**
  * Tool definition - the canonical type for MCP tools.
@@ -111,10 +110,7 @@ export type ToolResultFor<TOutput extends z.ZodTypeAny> = 0 extends 1 & z.input<
  * });
  * ```
  */
-export interface ToolDefinition<
-  TInput extends z.ZodTypeAny = z.ZodTypeAny,
-  TOutput extends z.ZodTypeAny = z.ZodTypeAny,
-> {
+export interface ToolDefinition<TInput extends z.ZodType = z.ZodType, TOutput extends z.ZodType = z.ZodType> {
   /** Unique tool name (e.g., 'greet', 'list_servers') */
   readonly name: string;
 
@@ -312,7 +308,7 @@ export interface ResourceStaticDefinition extends BaseResourceDefinition {
  * Templates allow LLMs to access content with variable parameters.
  * Use Zod schemas for type-safe parameter handling.
  *
- * @typeParam TInput - Zod object schema for parameter validation (default: z.AnyZodObject)
+ * @typeParam TInput - Zod object schema for parameter validation (default: z.ZodObject)
  *
  * @example
  * ```typescript
@@ -340,9 +336,7 @@ export interface ResourceStaticDefinition extends BaseResourceDefinition {
  * });
  * ```
  */
-export interface ResourceTemplateDefinition<
-  TInput extends z.AnyZodObject = z.AnyZodObject,
-> extends BaseResourceDefinition {
+export interface ResourceTemplateDefinition<TInput extends z.ZodObject = z.ZodObject> extends BaseResourceDefinition {
   /** URI template pattern using RFC 6570 (e.g., 'myapp://logs/{logId}') */
   readonly uriTemplate: string;
 
@@ -445,7 +439,7 @@ export interface ResourceTemplateDefinition<
  * }
  * ```
  */
-export type ResourceDefinition<TInput extends z.AnyZodObject = z.AnyZodObject> =
+export type ResourceDefinition<TInput extends z.ZodObject = z.ZodObject> =
   | ResourceStaticDefinition
   | ResourceTemplateDefinition<TInput>;
 
@@ -463,7 +457,7 @@ export function isStaticResource(resource: ResourceDefinition): resource is Reso
 /**
  * Type guard for resource templates.
  */
-export function isResourceTemplate<TInput extends z.AnyZodObject = z.AnyZodObject>(
+export function isResourceTemplate<TInput extends z.ZodObject = z.ZodObject>(
   resource: ResourceDefinition<TInput>,
 ): resource is ResourceTemplateDefinition<TInput> {
   return "uriTemplate" in resource;
@@ -557,7 +551,7 @@ export interface PromptMessage {
  * });
  * ```
  */
-export interface PromptDefinition<TInput extends z.AnyZodObject = z.AnyZodObject> {
+export interface PromptDefinition<TInput extends z.ZodObject = z.ZodObject> {
   /** Unique prompt name */
   readonly name: string;
 
@@ -701,7 +695,7 @@ export interface AppResourceDefinition {
  * });
  * ```
  */
-export interface AppDefinition<TInput extends z.ZodTypeAny = z.ZodTypeAny> {
+export interface AppDefinition<TInput extends z.ZodType = z.ZodType> {
   /** Unique app/tool name */
   readonly name: string;
 
@@ -789,7 +783,7 @@ export type TaskSupport = "optional" | "required";
  * };
  * ```
  */
-export interface TaskToolHandler<TInput extends z.ZodTypeAny = z.ZodTypeAny> {
+export interface TaskToolHandler<TInput extends z.ZodType = z.ZodType> {
   /**
    * Create and start a new task.
    *
@@ -862,7 +856,7 @@ export interface TaskToolHandler<TInput extends z.ZodTypeAny = z.ZodTypeAny> {
  * });
  * ```
  */
-export interface TaskToolDefinition<TInput extends z.ZodTypeAny = z.ZodTypeAny> {
+export interface TaskToolDefinition<TInput extends z.ZodType = z.ZodType> {
   /** Unique tool name (e.g., 'long_computation') */
   readonly name: string;
 

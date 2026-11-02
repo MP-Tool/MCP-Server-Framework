@@ -118,7 +118,7 @@ export const frameworkEnvSchema = z
      *
      * @example 'https://mcp.example.com'
      */
-    MCP_BASE_URL: z.string().url().transform(stripTrailingSlashes).optional(),
+    MCP_BASE_URL: z.url().transform(stripTrailingSlashes).optional(),
 
     /**
      * Enable Legacy SSE Transport (deprecated HTTP+SSE from protocol 2024-11-05)
@@ -400,7 +400,7 @@ export const frameworkEnvSchema = z
      *
      * @example 'https://auth.example.com/application/o/my-app/'
      */
-    MCP_AUTH_OIDC_ISSUER: z.string().url().optional(),
+    MCP_AUTH_OIDC_ISSUER: z.url().optional(),
 
     /**
      * Address under which browsers reach the shorthand provider, when it differs from the
@@ -409,7 +409,7 @@ export const frameworkEnvSchema = z
      *
      * @example 'https://sso.example.com'
      */
-    MCP_AUTH_OIDC_REDIRECT_HOST: z.string().url().optional(),
+    MCP_AUTH_OIDC_REDIRECT_HOST: z.url().optional(),
 
     /** Client id this server is registered with at the shorthand provider. */
     MCP_AUTH_OIDC_CLIENT_ID: z.string().min(1).optional(),
@@ -561,7 +561,7 @@ export const frameworkEnvSchema = z
      * Standard OTEL env var — also read natively by exporters,
      * but parsed here to enable config file support.
      */
-    OTEL_EXPORTER_OTLP_ENDPOINT: z.string().url().optional(),
+    OTEL_EXPORTER_OTLP_ENDPOINT: z.url().optional(),
 
     /**
      * Trace exporter selection.
@@ -617,7 +617,7 @@ export const frameworkEnvSchema = z
      *
      * Default: 'prometheus' (Prometheus scrape endpoint)
      */
-    OTEL_METRICS_EXPORTER: commaSeparatedList({ lowercase: true }).default("prometheus"),
+    OTEL_METRICS_EXPORTER: commaSeparatedList({ lowercase: true }).prefault("prometheus"),
   })
   .superRefine((data, ctx) => {
     // Validate TLS configuration when HTTPS mode is selected
@@ -626,7 +626,7 @@ export const frameworkEnvSchema = z
     const violations = validateConfigConstraints(data);
     for (const violation of violations) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         message: violation.message,
         path: [...violation.path],
       });

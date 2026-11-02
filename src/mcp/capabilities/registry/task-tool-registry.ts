@@ -142,9 +142,8 @@ export class TaskToolRegistry extends BaseRegistry<TaskToolDefinition> implement
    *
    * @internal Used by defineTask() — prefer registerOrReplace() for non-generic usage.
    */
-  registerFromFactory<TInput extends z.ZodTypeAny>(taskTool: TaskToolDefinition<TInput>): boolean {
-    // @type-variance — Generic input erased for homogeneous storage; SDK validates at runtime
-    return this.registerOrReplace(taskTool as unknown as TaskToolDefinition);
+  registerFromFactory<TInput extends z.ZodType>(taskTool: TaskToolDefinition<TInput>): boolean {
+    return this.registerOrReplace(taskTool);
   }
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -214,9 +213,7 @@ export class TaskToolRegistry extends BaseRegistry<TaskToolDefinition> implement
               "task_create",
               context,
               { logger, resultScrubber },
-              () =>
-                // @sdk-constraint — SDK registerToolTask erases input schema type; args validated at runtime
-                taskTool.taskHandler.createTask(args as Parameters<typeof taskTool.taskHandler.createTask>[0], context),
+              () => taskTool.taskHandler.createTask(args, context),
             );
           } catch (error) {
             return TaskToolRegistry.createFailedTask(extra.taskStore, error);
@@ -229,8 +226,7 @@ export class TaskToolRegistry extends BaseRegistry<TaskToolDefinition> implement
             taskId: extra.taskId,
           };
           return TaskToolRegistry.runTaskOp(taskTool, "getTask", "task_get", context, { logger, resultScrubber }, () =>
-            // @sdk-constraint — SDK registerToolTask erases input schema type; args validated at runtime
-            taskTool.taskHandler.getTask(args as Parameters<typeof taskTool.taskHandler.getTask>[0], context),
+            taskTool.taskHandler.getTask(args, context),
           );
         },
 
@@ -245,12 +241,7 @@ export class TaskToolRegistry extends BaseRegistry<TaskToolDefinition> implement
             "task_get_result",
             context,
             { logger, resultScrubber },
-            () =>
-              // @sdk-constraint — SDK registerToolTask erases input schema type; args validated at runtime
-              taskTool.taskHandler.getTaskResult(
-                args as Parameters<typeof taskTool.taskHandler.getTaskResult>[0],
-                context,
-              ),
+            () => taskTool.taskHandler.getTaskResult(args, context),
           );
         },
       };

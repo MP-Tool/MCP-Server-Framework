@@ -99,7 +99,7 @@ import { validateDefinitionBase, validateFunction, validateZodSchema } from "../
  * });
  * ```
  */
-export function definePrompt<TInput extends z.AnyZodObject = z.AnyZodObject>(
+export function definePrompt<TInput extends z.ZodObject = z.ZodObject>(
   definition: PromptDefinition<TInput>,
 ): PromptDefinition<TInput> {
   // Validate required fields (safety net for JS consumers and empty strings)

@@ -86,7 +86,7 @@ import {
  * });
  * ```
  */
-export function defineTask<TInput extends z.ZodTypeAny>(
+export function defineTask<TInput extends z.ZodType>(
   definition: TaskToolDefinition<TInput>,
 ): TaskToolDefinition<TInput> {
   // Validate required fields

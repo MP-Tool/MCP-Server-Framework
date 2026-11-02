@@ -109,7 +109,7 @@ const transportSection = z
     /** Host to bind to */
     host: z.string().min(1),
     /** Public base URL behind a proxy/domain (e.g. 'https://mcp.example.com'). Env: MCP_BASE_URL */
-    base_url: z.string().url(),
+    base_url: z.url(),
     /** Enable SSE transport (legacy protocol 2024-11-05) */
     sse_enabled: z.boolean(),
     /** Operate in stateless mode (no session IDs) */
@@ -203,7 +203,7 @@ const telemetrySection = z
     /** Service name for OTEL */
     service_name: z.string().min(1),
     /** OTLP exporter endpoint URL (e.g. http://localhost:4318) */
-    exporter_endpoint: z.string().url(),
+    exporter_endpoint: z.url(),
     /** Trace exporter: otlp, console, none */
     traces_exporter: z.string().min(1),
     /** Log exporter: otlp, console, none (default: 'none' — framework has its own logger) */
@@ -244,11 +244,11 @@ const authProviderSection = z
     /** Path to a file containing the client secret (Docker secrets). */
     secret_file: z.string().min(1),
     /** OIDC issuer URL (required for `oidc`; optional override for `google`). */
-    issuer: z.string().url(),
+    issuer: z.url(),
     /** Requested upstream scopes. */
     scopes: z.array(z.string().min(1)),
     /** Address browsers reach the provider at, when it differs from `issuer` (scheme, host, port). */
-    redirect_host: z.string().url(),
+    redirect_host: z.url(),
     /** Label of this provider's button on the login page. */
     display_name: z.string().min(1),
     /** MCP scopes granted to everyone who signs in through this provider, unless the server decides per user. */
@@ -331,7 +331,7 @@ export const CONFIG_FILE_SECTIONS = Object.freeze({
   logging: loggingSection,
   telemetry: telemetrySection,
   auth: authSection,
-}) satisfies Readonly<Record<string, z.ZodTypeAny>>;
+}) satisfies Readonly<Record<string, z.ZodType>>;
 
 /**
  * Config file root schema.

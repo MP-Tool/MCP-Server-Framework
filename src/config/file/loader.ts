@@ -110,7 +110,7 @@ const SECURITY_SECTIONS = ["auth", "security"];
  * The same question for a file that does not parse, so it can only be read as text: broad on
  * purpose, as a false match stops a start and a miss could leave a server open.
  */
-const SECURITY_SECTIONS_IN_TEXT = /^\s*(?:\[\s*)?(?:auth|security)\b|"(?:auth|security)"\s*:/m;
+const SECURITY_SECTIONS_IN_TEXT = /^\s*\[?\s*(?:auth|security)\b|"(?:auth|security)"\s*:/m;
 
 /** A config file that failed its checks. */
 interface InvalidConfigFile {

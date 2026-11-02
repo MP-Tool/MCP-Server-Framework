@@ -76,7 +76,7 @@ import { FrameworkErrorFactory } from "../../../errors/index.js";
  * });
  * ```
  */
-export function defineApp<TInput extends z.ZodTypeAny>(definition: AppDefinition<TInput>): AppDefinition<TInput> {
+export function defineApp<TInput extends z.ZodType>(definition: AppDefinition<TInput>): AppDefinition<TInput> {
   // Validate app-level fields before delegation to defineTool/defineResource
   // This ensures error messages say "App" instead of "Tool" or "Resource"
   validateDefinitionBase(definition, "App");

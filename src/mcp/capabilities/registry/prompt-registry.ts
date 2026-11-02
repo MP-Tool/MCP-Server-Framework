@@ -111,9 +111,8 @@ export class PromptRegistry extends BaseRegistry<PromptDefinition> implements Pr
    *
    * @internal Used by definePrompt() — prefer registerOrReplace() for non-generic usage.
    */
-  registerFromFactory<TInput extends z.AnyZodObject>(prompt: PromptDefinition<TInput>): boolean {
-    // @type-variance — Generic input erased for homogeneous storage; SDK validates at runtime
-    return this.registerOrReplace(prompt as unknown as PromptDefinition);
+  registerFromFactory<TInput extends z.ZodObject>(prompt: PromptDefinition<TInput>): boolean {
+    return this.registerOrReplace(prompt);
   }
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -175,7 +174,7 @@ export class PromptRegistry extends BaseRegistry<PromptDefinition> implements Pr
 
       const config: {
         description: string;
-        argsSchema?: Record<string, z.ZodTypeAny>;
+        argsSchema?: Record<string, z.ZodType>;
       } = {
         description: prompt.description,
         ...(completableShape && { argsSchema: completableShape }),
@@ -255,11 +254,11 @@ export class PromptRegistry extends BaseRegistry<PromptDefinition> implements Pr
    * @param schema - A ZodObject schema (e.g. `z.object({ name: z.string() })`)
    * @returns The raw shape object (e.g. `{ name: z.string() }`) or undefined
    */
-  private static extractPromptArgsShape(schema: z.AnyZodObject | undefined): Record<string, z.ZodTypeAny> | undefined {
+  private static extractPromptArgsShape(schema: z.ZodObject | undefined): Record<string, z.ZodType> | undefined {
     if (!schema) return undefined;
 
-    // @type-narrowing — ZodObject.shape is typed as ZodRawShape (Record<string, ZodTypeAny>)
-    const shape = schema.shape as Record<string, z.ZodTypeAny>;
+    // @type-narrowing — ZodObject.shape is typed as ZodRawShape (Record<string, ZodType>)
+    const shape = schema.shape as Record<string, z.ZodType>;
 
     // Empty shapes are valid — SDK handles them (creates z4mini.object({}))
     // but skipping registration entirely for empty schemas is cleaner
@@ -278,20 +277,21 @@ export class PromptRegistry extends BaseRegistry<PromptDefinition> implements Pr
    * and uses `getCompleter(field)` to get the completion callback.
    */
   private static wrapShapeWithCompletable(
-    shape: Record<string, z.ZodTypeAny>,
+    shape: Record<string, z.ZodType>,
     complete: CompletionCallback,
     logger: Logger,
-  ): Record<string, z.ZodTypeAny> {
-    const wrapped: Record<string, z.ZodTypeAny> = {};
+  ): Record<string, z.ZodType> {
+    const wrapped: Record<string, z.ZodType> = {};
 
     for (const [fieldName, fieldSchema] of Object.entries(shape)) {
       // Clone the schema before wrapping — completable() mutates the Zod object via
       // Object.defineProperty with configurable:false. Since definitions are global
       // singletons (DD-002), a second session would fail with "Cannot redefine property".
       const cloned = fieldSchema.describe(fieldSchema.description ?? "");
-      wrapped[fieldName] = completable(cloned, async (value: string) => {
+      wrapped[fieldName] = completable(cloned, async (value: unknown) => {
         try {
-          const result = await complete(fieldName, value);
+          // @sdk-constraint — the SDK types the value by the erased schema; a completion argument is a string
+          const result = await complete(fieldName, value as string);
           return result.values;
         } catch (error) {
           logger.warn(

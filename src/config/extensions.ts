@@ -14,7 +14,7 @@
  *
  * // Register a custom section with a Zod schema
  * registerConfigSection('myapp', z.object({
- *   url: z.string().url(),
+ *   url: z.url(),
  *   timeout_ms: z.number().int().positive().optional(),
  * }));
  *
@@ -25,7 +25,7 @@
  * @module config/extensions
  */
 
-import type { ZodObject, ZodRawShape, ZodTypeAny } from "zod";
+import type { ZodObject, ZodType } from "zod";
 import { ConfigurationError } from "../errors/categories/validation.js";
 import { isConfigInitialized } from "./init-state.js";
 import { CONFIG_FILE_SECTIONS } from "./file/schema.js";
@@ -41,7 +41,7 @@ import { CONFIG_FILE_SECTIONS } from "./file/schema.js";
  */
 interface RegisteredSection {
   /** Zod schema for validation */
-  readonly schema: ZodTypeAny;
+  readonly schema: ZodType;
   /** Parsed and validated data (set after config file loading) */
   data: unknown;
 }
@@ -57,16 +57,15 @@ const registeredSections = new Map<string, RegisteredSection>();
 const RESERVED_SECTIONS = new Set(Object.keys(CONFIG_FILE_SECTIONS));
 
 /**
- * Make a plain object schema strict. Recognized through `_def`, because `instanceof` fails when
- * the consumer has its own copy of zod.
+ * Make a plain object schema strict. Recognized through its definition, because `instanceof` fails
+ * when the consumer has its own copy of zod. `catchall` is what `z.strictObject()`, `z.looseObject()`
+ * and `.catchall()` set.
  */
-function rejectUnknownKeys(schema: ZodTypeAny): ZodTypeAny {
-  // @type-narrowing — zod exposes `_def` as untyped internals
-  const def = schema._def as { typeName?: string; unknownKeys?: string; catchall?: ZodTypeAny };
-  const plainObject =
-    def.typeName === "ZodObject" && def.unknownKeys === "strip" && def.catchall?._def.typeName === "ZodNever";
-  // @type-narrowing — the check above established that this is a ZodObject
-  return plainObject ? (schema as ZodObject<ZodRawShape>).strict() : schema;
+function rejectUnknownKeys(schema: ZodType): ZodType {
+  // @type-narrowing — the definition of an object schema has `catchall`, the base type does not say so
+  const def = schema.def as { type: string; catchall?: ZodType };
+  // @type-narrowing — the check established that this is a ZodObject
+  return def.type === "object" && def.catchall === undefined ? (schema as ZodObject).strict() : schema;
 }
 
 // ============================================================================
@@ -82,7 +81,7 @@ function rejectUnknownKeys(schema: ZodTypeAny): ZodTypeAny {
  * 1. Are recognized in config files (no "unknown section" error)
  * 2. Are validated against the provided Zod schema. A plain `z.object()` also rejects unknown
  *    keys at its top level, so typos do not go unnoticed. Everything else is up to the schema:
- *    nested objects, and schemas using `.passthrough()`, `.catchall()` or `.refine()`
+ *    nested objects, and schemas using `z.looseObject()`, `.catchall()`
  * 3. Can be retrieved via `getAppConfig(name)`
  *
  * @param name - Section name as it appears in the config file (e.g., 'myapp')
@@ -93,12 +92,12 @@ function rejectUnknownKeys(schema: ZodTypeAny): ZodTypeAny {
  * @example
  * ```typescript
  * registerConfigSection('myapp', z.object({
- *   url: z.string().url(),
+ *   url: z.url(),
  *   api_key: z.string().optional(),
  * }));
  * ```
  */
-export function registerConfigSection(name: string, schema: ZodTypeAny): void {
+export function registerConfigSection(name: string, schema: ZodType): void {
   const sectionName = name.toLowerCase();
 
   // Guard: Must be called before config initialization
@@ -170,7 +169,7 @@ export function getRegisteredSectionNames(): ReadonlySet<string> {
  *
  * @internal
  */
-export function getRegisteredSectionSchema(name: string): ZodTypeAny | undefined {
+export function getRegisteredSectionSchema(name: string): ZodType | undefined {
   return registeredSections.get(name.toLowerCase())?.schema;
 }
 

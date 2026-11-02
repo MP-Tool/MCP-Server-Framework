@@ -27,7 +27,7 @@ function strictEnvBoolean() {
       if (val.trim() === "") return undefined;
       const parsed = lookupEnvBoolean(val);
       if (parsed === undefined) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Expected one of true, false, 1, 0, yes, no, on, off" });
+        ctx.addIssue({ code: "custom", message: "Expected one of true, false, 1, 0, yes, no, on, off" });
         return z.NEVER;
       }
       return parsed;
@@ -54,14 +54,9 @@ function strictEnvBoolean() {
  * ```
  */
 export function booleanFromEnv(defaultValue: boolean) {
-  return (
-    strictEnvBoolean()
-      .default(defaultValue)
-      // `.default()` only sees the raw input: "" is not undefined there, and only becomes undefined in the
-      // preprocess step behind it. The types do not show that, so this looks redundant and is not.
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- see above.
-      .transform((val) => val ?? defaultValue)
-  );
+  return strictEnvBoolean()
+    .optional()
+    .transform((val) => val ?? defaultValue);
 }
 
 /**
@@ -104,7 +99,7 @@ export function optionalBooleanFromEnv() {
  * @example
  * ```typescript
  * // In env schema:
- * OTEL_METRICS_EXPORTER: commaSeparatedList({ lowercase: true }).default('otlp,prometheus'),
+ * OTEL_METRICS_EXPORTER: commaSeparatedList({ lowercase: true }).prefault('otlp,prometheus'),
  * ```
  */
 export function commaSeparatedList(options: { lowercase?: boolean } = {}) {
@@ -170,13 +165,13 @@ export function byteSizeSchema(defaultValue: string) {
         // Surface as a Zod issue (→ ZodError) instead of a bare Error, so an invalid value
         // flows through the same ConfigurationError taxonomy as every other schema field.
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: "custom",
           message: err instanceof Error ? err.message : "invalid byte size",
         });
         return z.NEVER;
       }
     })
-    .default(defaultValue);
+    .prefault(defaultValue);
 }
 
 // ============================================================================
@@ -209,11 +204,11 @@ export function durationSchema(defaultValue: string) {
       } catch (err) {
         // Surface as a Zod issue (→ ZodError) instead of a bare Error, so an invalid value
         // flows through the same ConfigurationError taxonomy as every other schema field.
-        ctx.addIssue({ code: z.ZodIssueCode.custom, message: err instanceof Error ? err.message : "invalid duration" });
+        ctx.addIssue({ code: "custom", message: err instanceof Error ? err.message : "invalid duration" });
         return z.NEVER;
       }
     })
-    .default(defaultValue);
+    .prefault(defaultValue);
 }
 
 /**

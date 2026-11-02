@@ -67,7 +67,7 @@ import { validateDefinitionBase, validateFunction, validateZodSchema } from "../
  * });
  * ```
  */
-export function defineTool<TInput extends z.ZodTypeAny, TOutput extends z.ZodTypeAny = z.ZodTypeAny>(
+export function defineTool<TInput extends z.ZodType, TOutput extends z.ZodType = z.ZodType>(
   definition: ToolDefinition<TInput, TOutput>,
 ): ToolDefinition<TInput, TOutput> {
   // Validate required fields (safety net for JS consumers and empty strings)

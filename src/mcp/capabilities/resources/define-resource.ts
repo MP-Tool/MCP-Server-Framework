@@ -124,7 +124,7 @@ export function defineResource(definition: ResourceStaticDefinition): ResourceSt
  * });
  * ```
  */
-export function defineResourceTemplate<TInput extends z.AnyZodObject = z.AnyZodObject>(
+export function defineResourceTemplate<TInput extends z.ZodObject = z.ZodObject>(
   definition: ResourceTemplateDefinition<TInput>,
 ): ResourceTemplateDefinition<TInput> {
   // Validate required fields (safety net for JS consumers and empty strings)
@@ -145,7 +145,7 @@ export function defineResourceTemplate<TInput extends z.AnyZodObject = z.AnyZodO
 
     // Validate URI template variables match schema fields
     const uriVars = [...definition.uriTemplate.matchAll(/\{(\w+)\}/g)].map((m) => m[1] ?? "");
-    const schemaKeys = Object.keys(definition.input.shape as Record<string, unknown>);
+    const schemaKeys = Object.keys(definition.input.shape);
 
     const missingInSchema = uriVars.filter((v) => !schemaKeys.includes(v));
     if (missingInSchema.length > 0) {

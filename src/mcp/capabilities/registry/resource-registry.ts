@@ -227,9 +227,8 @@ export class ResourceRegistry implements ResourceProvider {
    *
    * @internal Used by defineResourceTemplate() — prefer registerOrReplaceTemplate() for non-generic usage.
    */
-  registerTemplateFromFactory<TInput extends z.AnyZodObject>(template: ResourceTemplateDefinition<TInput>): void {
-    // @type-variance — Generic input erased for homogeneous storage; SDK validates at runtime
-    this.templateRegistry.registerOrReplace(template as unknown as ResourceTemplateDefinition);
+  registerTemplateFromFactory<TInput extends z.ZodObject>(template: ResourceTemplateDefinition<TInput>): void {
+    this.templateRegistry.registerOrReplace(template);
   }
 
   // ──────────────────────────────────────────────────────────────────────────
