@@ -210,6 +210,8 @@ here when you upgrade from 1.2.
 - New auth settings, in the environment and in `[auth]`: token lifetimes, `MCP_AUTH_DPOP`, client metadata documents,
   the API-key header switch, pre-registered clients under `[auth.clients.<id>]`, and more provider fields. The features
   behind them follow below.
+- The login page names a private-use redirect by its scheme, instead of hiding the notice or showing `claude.ai` for
+  `claude://claude.ai/cb`, and warns about it like a loopback address: any local app can claim such a scheme.
 
 ### Internal
 

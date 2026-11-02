@@ -119,6 +119,17 @@ export function parseClientRedirectUri(uri: string): URL | null {
   return allowed ? url : null;
 }
 
+/** Where a redirect goes, for showing to a person: a private-use scheme must not pass as a web address. */
+export function describeRedirectTarget(url: URL): string {
+  if (url.protocol === "https:" || url.protocol === "http:") return url.host;
+  return url.host ? `${url.protocol}//${url.host}` : url.protocol;
+}
+
+/** Whether a redirect ends at an application on the person's device, which any local app could claim to be. */
+export function returnsToDevice(url: URL): boolean {
+  return url.protocol !== "https:" && (url.protocol !== "http:" || isLocalHost(url.hostname));
+}
+
 /** The private-use schemes the operator allows beyond the reverse-domain ones. */
 function allowedRedirectSchemes(): string[] {
   return (getFrameworkConfig().MCP_AUTH_REDIRECT_SCHEMES ?? []).map((scheme) => scheme.toLowerCase());

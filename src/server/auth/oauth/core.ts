@@ -57,7 +57,6 @@ import {
 } from "../login.js";
 import type { LocalLoginForm, LoginMethodDescriptor, LoginPageRenderer, SelectableProvider } from "../login.js";
 import { logger as baseLogger } from "../../../logger/index.js";
-import { isLocalHost } from "../../../utils/string-helpers.js";
 import { createBrowserBinding } from "./browser-binding.js";
 import { CLIENT_ASSERTION_ALGORITHMS, createClientAssertionHandler, type KeyedClient } from "./client-assertion.js";
 import { unverifiedRef } from "./client-auth.js";
@@ -69,7 +68,13 @@ import {
 import { publicKeysOf } from "./client-keys.js";
 import { createClientMetadataResolver, isClientIdentifierUrl } from "./client-metadata.js";
 import { createDpopTokenHandler, createDpopVerifier, currentDpopKey, isKeyThumbprint } from "./dpop.js";
-import { authorizationResponseIssuer, parseClientRedirectUri } from "./http.js";
+import {
+  authorizationResponseIssuer,
+  describeRedirectTarget,
+  parseClientRedirectUri,
+  returnsToDevice,
+} from "./http.js";
+import { isLocalHost } from "../../../utils/string-helpers.js";
 import {
   auditLoginRejected,
   authorizationRequestOf,
@@ -312,12 +317,12 @@ export function createOAuthProviderCore(
       })),
       ...(activeMethod !== undefined && { activeMethod: activeMethod.id }),
       ...(txn.clientName !== undefined && { clientName: txn.clientName }),
-      redirectHost: new URL(txn.redirectUri).host,
+      redirectHost: describeRedirectTarget(new URL(txn.redirectUri)),
       ...(txn.clientIdHost !== undefined && {
         clientIdHost: txn.clientIdHost,
         // The document vouches for the name — not for whichever application on this
         // device is listening on the address the sign-in returns to.
-        localRedirect: isLocalHost(new URL(txn.redirectUri).hostname),
+        localRedirect: returnsToDevice(new URL(txn.redirectUri)),
       }),
     };
   }
