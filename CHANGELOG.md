@@ -23,6 +23,8 @@ here when you upgrade from 1.2.
 - Building blocks for the authorization server: HTTP Basic parsing and client refusals, PEM/JWK key checks, a replay cache
   that refuses rather than forgets, an SSRF-safe JSON fetch, and a failure budget that locks out only repeated bad
   credentials.
+- **DPoP** (RFC 9449): tokens bound to a key of the client, with single-use proofs and server nonces. On by default;
+  `MCP_AUTH_DPOP=false` switches it off.
 
 ### Security
 
