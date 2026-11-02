@@ -33,7 +33,7 @@ import { stripTrailingSlashes } from "../../../utils/string-helpers.js";
 import { presentedClientIds, refuseClient, unverifiedRef } from "./client-auth.js";
 import type { PublicJwk } from "./client-keys.js";
 import { authorizationResponseIssuer } from "./http.js";
-import { ASYMMETRIC_ALGORITHMS } from "./oidc-client.js";
+import { ASYMMETRIC_ALGORITHMS, CLOCK_TOLERANCE_SECONDS } from "./oidc-client.js";
 import { ReplayCache } from "./replay-cache.js";
 
 const logger = baseLogger.child({ component: "oauth-client-assertion" });
@@ -58,8 +58,6 @@ const MAX_JTI_LENGTH = 256;
  * to a few minutes. A longer one would be a credential that stays usable if it leaks unused.
  */
 const MAX_ASSERTION_LIFETIME_SECONDS = 10 * 60;
-/** Clock difference tolerated between this server and a client, in seconds. */
-const CLOCK_TOLERANCE_SECONDS = 60;
 
 /** How many of a client's keys are tried on one assertion. */
 const MAX_KEYS_TRIED = 8;

@@ -36,7 +36,7 @@ import { logAuditEvent } from "../../../logger/audit/index.js";
 import { noStore } from "./client-auth.js";
 import { isLocalHost } from "../../../utils/string-helpers.js";
 import { authorizationResponseIssuer } from "./http.js";
-import { ASYMMETRIC_ALGORITHMS, sha256Base64Url } from "./oidc-client.js";
+import { ASYMMETRIC_ALGORITHMS, sha256Base64Url, CLOCK_TOLERANCE_SECONDS } from "./oidc-client.js";
 import { ReplayCache } from "./replay-cache.js";
 
 // ============================================================================
@@ -61,7 +61,6 @@ const NONCE_LIFETIME_SECONDS = 5 * 60;
  * the client's own clock, which may well differ from this server's.
  */
 const MAX_PROOF_AGE_SECONDS = NONCE_LIFETIME_SECONDS;
-const CLOCK_TOLERANCE_SECONDS = 60;
 
 /** Response header that carries the nonce to put into the next proof (RFC 9449 §8.1). */
 export const DPOP_NONCE_HEADER = "DPoP-Nonce";

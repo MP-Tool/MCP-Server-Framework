@@ -18,8 +18,10 @@
  * @module server/auth/oauth/discovery
  */
 
+import { isIP } from "node:net";
 import { logger as baseLogger } from "../../../logger/index.js";
 import { isLocalHost, stripTrailingSlashes } from "../../../utils/string-helpers.js";
+import { isSpecialUseAddress } from "./public-fetch.js";
 import { assertJsonContentType, INSECURE_ISSUER_ENV, insecureHttpAllowed, OAUTH_FETCH_TIMEOUT_MS } from "./http.js";
 
 // ============================================================================
@@ -48,25 +50,6 @@ const DEFAULT_DISCOVERY_TTL_MS = 60 * 60 * 1000;
 
 /** Maximum number of cached OIDC discovery documents */
 const MAX_DISCOVERY_CACHE_SIZE = 50;
-
-/**
- * Hostnames and IP patterns that must never be fetched (SSRF protection).
- * Covers private IPv4 ranges (RFC 1918), link-local, loopback, and cloud metadata endpoints.
- */
-const BLOCKED_HOST_PATTERNS: readonly RegExp[] = [
-  /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/, // IPv4 loopback
-  /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/, // 10.0.0.0/8
-  /^172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}$/, // 172.16.0.0/12
-  /^192\.168\.\d{1,3}\.\d{1,3}$/, // 192.168.0.0/16
-  /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}$/, // 100.64.0.0/10 (carrier-grade NAT, Tailscale)
-  /^169\.254\.\d{1,3}\.\d{1,3}$/, // Link-local
-  /^0\.0\.0\.0$/, // Unspecified
-  /^\[?::1\]?$/, // IPv6 loopback
-  /^\[?::ffff:/i, // IPv6-mapped IPv4 (e.g. ::ffff:192.168.1.1)
-  /^\[?fe80:/i, // IPv6 link-local
-  /^\[?fc00:/i, // IPv6 unique local
-  /^\[?fd/i, // IPv6 unique local
-];
 
 /** Link-local addresses — where cloud metadata services live. Never fetched, whoever asks. */
 const LINK_LOCAL_PATTERNS: readonly RegExp[] = [/^169\.254\.\d{1,3}\.\d{1,3}$/, /^\[?fe80:/i];
@@ -192,10 +175,10 @@ function validateDiscoveryUrl(url: string): void {
   // Blocked IP pattern check (private networks, link-local, loopback)
   // Skip for localhost — explicitly allowed above for development
   if (!isLocalhost) {
-    for (const pattern of BLOCKED_HOST_PATTERNS) {
-      if (pattern.test(parsed.hostname)) {
-        throw new Error(`OIDC discovery URL targets a private/internal address: ${parsed.hostname}`);
-      }
+    // Host names are for the connection to judge: this only sees what the URL spells out.
+    const address = parsed.hostname.replace(/^\[|\]$/g, "");
+    if (isIP(address) !== 0 && isSpecialUseAddress(address)) {
+      throw new Error(`OIDC discovery URL targets a private/internal address: ${parsed.hostname}`);
     }
   }
 }

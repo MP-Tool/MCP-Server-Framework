@@ -92,3 +92,10 @@ export function formValue(value: unknown): string | undefined {
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
+
+/** What a person reads when a form does not belong to a pending sign-in. */
+export const SIGN_IN_UNKNOWN_TEXT = "This sign-in request is unknown or has expired. Start again from your MCP client.";
+
+/** What a person reads when a sign-in continues in another browser than it started in. */
+export const SIGN_IN_FOREIGN_BROWSER_TEXT =
+  "This sign-in was started in a different browser. Start again from your MCP client.";

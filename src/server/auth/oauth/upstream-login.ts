@@ -17,7 +17,6 @@
 
 import type { Request, Response, RequestHandler } from "express";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
-import { renderProviderRedirectPage as defaultRenderProviderRedirectPage } from "../login.js";
 import type { LoginPageRenderer } from "../login.js";
 import { logger as baseLogger } from "../../../logger/index.js";
 import { auditActor, logAuditEvent } from "../../../logger/audit/index.js";
@@ -32,6 +31,8 @@ import {
   loginTransactionKey,
   type AuthorizationRequest,
   type LoginTransaction,
+  SIGN_IN_FOREIGN_BROWSER_TEXT,
+  SIGN_IN_UNKNOWN_TEXT,
 } from "./sign-in.js";
 import { BoundedMap } from "./state.js";
 import type { RevalidatePrincipal } from "./token-store.js";
@@ -97,7 +98,7 @@ export interface UpstreamLoginDeps {
   readonly pendingTtlMs: number;
   /** How many sign-ins may be under way at providers at once. */
   readonly maxPending: number;
-  readonly loginPage: LoginPageRenderer;
+  readonly loginPage: Required<LoginPageRenderer>;
   /** Decides who a person signed in through a provider is. Defaults to the provider's subject. */
   readonly resolver: UpstreamLoginConfig | undefined;
   readonly browser: BrowserBinding;
@@ -147,7 +148,7 @@ export function createUpstreamLogin(deps: UpstreamLoginDeps): UpstreamLoginHandl
           const txn = signIns.pending(txnKey);
           if (!txn) {
             logger.warn("Provider sign-in rejected: no pending authorization request matches the submitted form");
-            res.status(400).send("This sign-in request is unknown or has expired. Start again from your MCP client.");
+            res.status(400).send(SIGN_IN_UNKNOWN_TEXT);
             return;
           }
           if (txn.browserBinding === undefined || !browser.matches(req, txn.browserBinding)) {
@@ -155,7 +156,7 @@ export function createUpstreamLogin(deps: UpstreamLoginDeps): UpstreamLoginHandl
               "Provider sign-in rejected: the form did not come from the browser the login page was shown in",
             );
             auditLoginRejected({ client: txn.clientId, reason: "foreign_browser" });
-            res.status(400).send("This sign-in was started in a different browser. Start again from your MCP client.");
+            res.status(400).send(SIGN_IN_FOREIGN_BROWSER_TEXT);
             return;
           }
           const prov = providerMap.get(formValue(body["provider"]) ?? "");
@@ -230,14 +231,7 @@ export function createUpstreamLogin(deps: UpstreamLoginDeps): UpstreamLoginHandl
           // page posted, and that page's Content-Security-Policy (`form-action 'self'`) makes
           // browsers block a form submission that is redirected to another origin.
           const destination = { name: prov.name, displayName: prov.displayName };
-          res
-            .status(200)
-            .type("html")
-            .send(
-              loginPage.renderProviderRedirectPage
-                ? loginPage.renderProviderRedirectPage(authUrl.toString(), destination)
-                : defaultRenderProviderRedirectPage(authUrl.toString(), destination),
-            );
+          res.status(200).type("html").send(loginPage.renderProviderRedirectPage(authUrl.toString(), destination));
         }
       : undefined;
 
@@ -346,7 +340,7 @@ export function createUpstreamLogin(deps: UpstreamLoginDeps): UpstreamLoginHandl
         client: pending.clientId,
         reason: "foreign_browser",
       });
-      res.status(400).send("This sign-in was started in a different browser. Start again from your MCP client.");
+      res.status(400).send(SIGN_IN_FOREIGN_BROWSER_TEXT);
       return;
     }
     const prov = providerMap.get(pending.provider);

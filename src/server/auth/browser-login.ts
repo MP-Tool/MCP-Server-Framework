@@ -33,6 +33,7 @@ import type { Application, Request, Response } from "express";
 import { logger as baseLogger } from "../../logger/index.js";
 import { getFrameworkConfig } from "../../config/index.js";
 import { escapeHtml, stripTrailingSlashes } from "../../utils/string-helpers.js";
+import { DEFAULT_GITHUB_SCOPES, DEFAULT_OIDC_SCOPES } from "./oauth/presets.js";
 import { getOidcDiscovery, type OidcDiscoveryDocument } from "./oauth/discovery.js";
 import type { TokenResponse } from "./oauth/http.js";
 import {
@@ -49,9 +50,6 @@ const logger = baseLogger.child({ component: "browser-login" });
 // ============================================================================
 // Constants
 // ============================================================================
-
-const DEFAULT_OIDC_SCOPES = ["openid", "profile", "email"] as const;
-const DEFAULT_GITHUB_SCOPES = ["read:user", "user:email"] as const;
 
 /** How long a pending browser flow waits for the callback before timing out. */
 const DEFAULT_FLOW_TIMEOUT_MS = 10 * 60 * 1000;

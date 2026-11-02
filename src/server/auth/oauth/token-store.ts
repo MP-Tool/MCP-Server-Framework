@@ -36,6 +36,7 @@ import {
   InvalidTokenError,
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import type { SenderConstrainedAuthInfo } from "./dpop.js";
+import { randomUrlSafe, sha256Base64Url } from "./oidc-client.js";
 import { BoundedMap } from "./state.js";
 
 // ============================================================================
@@ -182,14 +183,6 @@ interface SpentRefreshEntry extends RefreshEntry {
 // Helpers
 // ============================================================================
 
-function newToken(): string {
-  return crypto.randomBytes(TOKEN_BYTES).toString("base64url");
-}
-
-function digest(token: string): string {
-  return crypto.createHash("sha256").update(token).digest("base64url");
-}
-
 /**
  * Scopes to grant: what was requested, limited to what the principal is entitled to.
  *
@@ -242,8 +235,8 @@ export function createTokenStore(options: TokenStoreOptions): TokenStore {
     }
 
     const accessExpiresAt = Math.min(now + accessTtlMs, cap ?? Infinity);
-    const accessToken = newToken();
-    accessTokens.set(digest(accessToken), {
+    const accessToken = randomUrlSafe(TOKEN_BYTES);
+    accessTokens.set(sha256Base64Url(accessToken), {
       grantId: grant.id,
       scopes: tokenScopes,
       expiresAt: accessExpiresAt,
@@ -256,8 +249,8 @@ export function createTokenStore(options: TokenStoreOptions): TokenStore {
     const refreshExpiresAt = Math.min(now + refreshTtlMs, cap ?? Infinity);
     let refreshToken: string | undefined;
     if (grant.refreshable && refreshExpiresAt > accessExpiresAt) {
-      refreshToken = newToken();
-      refreshTokens.set(digest(refreshToken), { grantId: grant.id, expiresAt: refreshExpiresAt });
+      refreshToken = randomUrlSafe(TOKEN_BYTES);
+      refreshTokens.set(sha256Base64Url(refreshToken), { grantId: grant.id, expiresAt: refreshExpiresAt });
       grant.liveUntil = Math.max(grant.liveUntil, refreshExpiresAt);
     }
 
@@ -291,7 +284,7 @@ export function createTokenStore(options: TokenStoreOptions): TokenStore {
     },
 
     verify(accessToken: string): SenderConstrainedAuthInfo | undefined {
-      const key = digest(accessToken);
+      const key = sha256Base64Url(accessToken);
       const entry = accessTokens.get(key);
       if (!entry) return undefined;
 
@@ -317,7 +310,7 @@ export function createTokenStore(options: TokenStoreOptions): TokenStore {
     },
 
     ownsRefreshToken(refreshToken: string): boolean {
-      const key = digest(refreshToken);
+      const key = sha256Base64Url(refreshToken);
       return refreshTokens.has(key) || spentRefreshTokens.has(key);
     },
 
@@ -328,7 +321,7 @@ export function createTokenStore(options: TokenStoreOptions): TokenStore {
       resource?: URL,
       dpopKey?: string,
     ): Promise<OAuthTokens> {
-      const key = digest(refreshToken);
+      const key = sha256Base64Url(refreshToken);
       const live = refreshTokens.get(key);
       const spent = live ? undefined : spentRefreshTokens.get(key);
       const entry = live ?? spent;
@@ -405,7 +398,7 @@ export function createTokenStore(options: TokenStoreOptions): TokenStore {
     },
 
     revoke(token: string, clientId: string): boolean {
-      const key = digest(token);
+      const key = sha256Base64Url(token);
       const grantId =
         accessTokens.get(key)?.grantId ?? refreshTokens.get(key)?.grantId ?? spentRefreshTokens.get(key)?.grantId;
       if (grantId === undefined) return false;

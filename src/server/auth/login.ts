@@ -151,42 +151,30 @@ export interface LoginPageRenderer {
 // Default implementation (generic, no product branding, no external assets)
 // ============================================================================
 
-/**
- * Renders a brief "Signed in" confirmation page that auto-redirects to
- * `redirectUrl` after one second via `<meta http-equiv="refresh">`.
- */
-export function renderSuccessRedirectPage(redirectUrl: string): string {
+/** The page around a browser's redirect: a `<meta http-equiv="refresh">` and a link in case it does not fire. */
+function renderRedirectPage(
+  redirectUrl: string,
+  page: { readonly refreshSeconds: number; readonly title: string; readonly css?: string; readonly body: string },
+): string {
   const safeUrl = escapeHtml(redirectUrl);
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="refresh" content="1; url=${safeUrl}">
-  <title>Signed in</title>
+  <meta http-equiv="refresh" content="${page.refreshSeconds}; url=${safeUrl}">
+  <title>${page.title}</title>
   <style>
     ${BASE_CSS}
     .card { text-align: center; }
-    .check {
-      width: 52px; height: 52px; border-radius: 50%;
-      background: var(--accent-subtle); color: var(--accent);
-      display: flex; align-items: center; justify-content: center;
-      margin: 0 auto 1.25rem;
-    }
     .back { font-size: 0.8125rem; color: var(--accent); text-decoration: none; }
     .back:hover { text-decoration: underline; }
+    ${page.css ?? ""}
   </style>
 </head>
 <body>
   <div class="card">
-    <div class="check">
-      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-           stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <polyline points="20 6 9 17 4 12"/>
-      </svg>
-    </div>
-    <h1>Signed in</h1>
-    <p>Returning you to the application&hellip;</p>
+    ${page.body}
     <a href="${safeUrl}" class="back">Continue if not redirected automatically</a>
   </div>
 </body>
@@ -194,34 +182,42 @@ export function renderSuccessRedirectPage(redirectUrl: string): string {
 }
 
 /**
+ * Renders a brief "Signed in" confirmation page that auto-redirects to
+ * `redirectUrl` after one second.
+ */
+export function renderSuccessRedirectPage(redirectUrl: string): string {
+  return renderRedirectPage(redirectUrl, {
+    refreshSeconds: 1,
+    title: "Signed in",
+    css: `.check {
+      width: 52px; height: 52px; border-radius: 50%;
+      background: var(--accent-subtle); color: var(--accent);
+      display: flex; align-items: center; justify-content: center;
+      margin: 0 auto 1.25rem;
+    }`,
+    body: `<div class="check">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+           stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polyline points="20 6 9 17 4 12"/>
+      </svg>
+    </div>
+    <h1>Signed in</h1>
+    <p>Returning you to the application&hellip;</p>`,
+  });
+}
+
+/**
  * Renders the page that sends the browser on to an upstream provider
  * (see {@link LoginPageRenderer.renderProviderRedirectPage}).
  */
 export function renderProviderRedirectPage(redirectUrl: string, provider: SelectableProvider): string {
-  const safeUrl = escapeHtml(redirectUrl);
   const name = escapeHtml(provider.displayName);
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="refresh" content="0; url=${safeUrl}">
-  <title>Continuing to ${name}</title>
-  <style>
-    ${BASE_CSS}
-    .card { text-align: center; }
-    .back { font-size: 0.8125rem; color: var(--accent); text-decoration: none; }
-    .back:hover { text-decoration: underline; }
-  </style>
-</head>
-<body>
-  <div class="card">
-    <h1>Continuing to ${name}&hellip;</h1>
-    <p>You will sign in there and come back here.</p>
-    <a href="${safeUrl}" class="back">Continue if not redirected automatically</a>
-  </div>
-</body>
-</html>`;
+  return renderRedirectPage(redirectUrl, {
+    refreshSeconds: 0,
+    title: `Continuing to ${name}`,
+    body: `<h1>Continuing to ${name}&hellip;</h1>
+    <p>You will sign in there and come back here.</p>`,
+  });
 }
 
 /**
@@ -475,7 +471,11 @@ function methodTabCss(methodCount: number): string {
  * The framework's default {@link LoginPageRenderer} — generic, no product branding,
  * no external assets. Used by `createOAuthProvider` when no custom renderer is provided.
  */
-export const defaultLoginPage: LoginPageRenderer = { renderSelectionPage, renderSuccessRedirectPage };
+export const defaultLoginPage: Required<LoginPageRenderer> = {
+  renderSelectionPage,
+  renderSuccessRedirectPage,
+  renderProviderRedirectPage,
+};
 
 // ============================================================================
 // Internal: CSS — neutral light/dark theme (no CDN, no external assets)

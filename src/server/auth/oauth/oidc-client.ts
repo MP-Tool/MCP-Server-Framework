@@ -39,7 +39,7 @@ export const ASYMMETRIC_ALGORITHMS = [
 ] as const;
 
 /** Clock difference tolerated between this server and the provider, in seconds. */
-const CLOCK_TOLERANCE_SECONDS = 60;
+export const CLOCK_TOLERANCE_SECONDS = 60;
 
 /**
  * Oldest ID token accepted, in seconds since it was issued. A token is redeemed right after

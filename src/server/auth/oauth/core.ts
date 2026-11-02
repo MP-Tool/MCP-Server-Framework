@@ -51,10 +51,7 @@ import {
   InvalidTargetError,
   InvalidTokenError,
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
-import {
-  renderSelectionPage as defaultRenderSelectionPage,
-  renderSuccessRedirectPage as defaultRenderSuccessRedirectPage,
-} from "../login.js";
+import { defaultLoginPage } from "../login.js";
 import type { LocalLoginForm, LoginMethodDescriptor, LoginPageRenderer, SelectableProvider } from "../login.js";
 import { logger as baseLogger } from "../../../logger/index.js";
 import { createBrowserBinding } from "./browser-binding.js";
@@ -83,6 +80,7 @@ import {
   loginTransactionKey,
   type AuthorizationRequest,
   type LoginTransaction,
+  SIGN_IN_UNKNOWN_TEXT,
 } from "./sign-in.js";
 import { BoundedMap } from "./state.js";
 import { createTokenStore, type RevalidatePrincipal } from "./token-store.js";
@@ -187,10 +185,7 @@ export function createOAuthProviderCore(
   } = options;
   const dpopEnabled = options.dpop !== false;
 
-  const loginPage: LoginPageRenderer = renderLoginPage ?? {
-    renderSelectionPage: defaultRenderSelectionPage,
-    renderSuccessRedirectPage: defaultRenderSuccessRedirectPage,
-  };
+  const loginPage: Required<LoginPageRenderer> = { ...defaultLoginPage, ...renderLoginPage };
 
   const loginMethods = resolveLoginMethods(localLogin);
 
@@ -632,7 +627,7 @@ export function createOAuthProviderCore(
           const txn = pendingTransaction(txnKey);
           if (!txn) {
             logger.warn("Local login rejected: no pending authorization request matches the submitted form");
-            res.status(400).send("This sign-in request is unknown or has expired. Start again from your MCP client.");
+            res.status(400).send(SIGN_IN_UNKNOWN_TEXT);
             return;
           }
 

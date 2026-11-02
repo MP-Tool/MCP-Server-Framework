@@ -245,6 +245,8 @@ here when you upgrade from 1.2.
 - The auth middleware's ways to authenticate share one ending (`completeAuth`), one challenge builder and one header reader.
 - Client refusals, the `client_id`s a request names, `no-store` answers and the audit actors of sign-ins each have one
   implementation in `oauth/client-auth`.
+- Discovery judges private addresses with the same list as the SSRF-safe fetch; login redirect pages, refusal texts, default
+  scopes, clock tolerance and token digests each have one implementation.
 
 ### Dependencies
 
