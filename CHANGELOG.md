@@ -32,6 +32,8 @@ here when you upgrade from 1.2.
 - **Private-use redirect schemes** (#12, thanks to DUC750): reverse-domain schemes like `com.example.app:` work out of the
   box. Short ones like `claude:` go against RFC 8252 and the MCP specification, so the operator lists them in
   `MCP_AUTH_REDIRECT_SCHEMES` or `[auth].redirect_schemes`. Script and local-file schemes are always refused.
+- **Client ID Metadata Documents**: a client can identify itself by an HTTPS URL, as MCP specifies. The document is fetched
+  through the SSRF-safe path. On by default; `MCP_AUTH_CLIENT_METADATA=false` switches it off.
 
 ### Security
 
