@@ -26,17 +26,22 @@
  * @module server/auth/browser-login
  */
 
-import { createHash, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 
 import type { Application, Request, Response } from "express";
-import { createRemoteJWKSet, jwtVerify } from "jose";
 
 import { logger as baseLogger } from "../../logger/index.js";
 import { getFrameworkConfig } from "../../config/index.js";
 import { escapeHtml, stripTrailingSlashes } from "../../utils/string-helpers.js";
 import { getOidcDiscovery, type OidcDiscoveryDocument } from "./oauth/discovery.js";
-import { OAUTH_FETCH_TIMEOUT_MS } from "./oauth/http.js";
+import type { TokenResponse } from "./oauth/http.js";
+import {
+  createIdTokenVerifier,
+  createPkcePair,
+  fetchUserProfile,
+  randomUrlSafe,
+  redeemAuthorizationCode,
+} from "./oauth/oidc-client.js";
 import { GITHUB_ENDPOINTS, GOOGLE_DEFAULT_ISSUER } from "./oauth/presets.js";
 
 const logger = baseLogger.child({ component: "browser-login" });
@@ -50,8 +55,6 @@ const DEFAULT_GITHUB_SCOPES = ["read:user", "user:email"] as const;
 
 /** How long a pending browser flow waits for the callback before timing out. */
 const DEFAULT_FLOW_TIMEOUT_MS = 10 * 60 * 1000;
-
-const USER_AGENT = "mcp-server-framework";
 
 // ============================================================================
 // Types
@@ -117,25 +120,9 @@ interface PendingFlow {
   readonly timer: NodeJS.Timeout;
 }
 
-interface TokenResponse {
-  readonly access_token?: string;
-  readonly id_token?: string;
-  readonly token_type?: string;
-  readonly error?: string;
-  readonly error_description?: string;
-}
-
 // ============================================================================
 // Helpers
 // ============================================================================
-
-function base64UrlRandom(bytes = 32): string {
-  return randomBytes(bytes).toString("base64url");
-}
-
-function pkceChallenge(verifier: string): string {
-  return createHash("sha256").update(verifier).digest("base64url");
-}
 
 function callbackPath(provider: BrowserOAuthProvider): string {
   return `/auth/${provider}/callback`;
@@ -236,76 +223,38 @@ async function resolveMetadata(config: BrowserOAuthConfig): Promise<FlowMetadata
     throw new Error('Browser login with provider "oidc" requires an issuer URL');
   }
 
-  const doc: OidcDiscoveryDocument = await getOidcDiscovery(issuer);
+  // The issuer is this server's own configuration (see OidcDiscoveryOptions.trustedIssuer).
+  const doc: OidcDiscoveryDocument = await getOidcDiscovery(issuer, undefined, { trustedIssuer: true });
   return {
-    issuer: doc.issuer ?? issuer,
+    issuer: doc.issuer,
     authorization_endpoint: doc.authorization_endpoint,
     token_endpoint: doc.token_endpoint,
     jwks_uri: doc.jwks_uri,
   };
 }
 
-async function exchangeCode(flow: PendingFlow, code: string): Promise<TokenResponse> {
-  const body = new URLSearchParams({
-    grant_type: "authorization_code",
-    client_id: flow.config.clientId,
+/** Redeems the authorization code of a flow at its provider. */
+function exchangeCode(flow: PendingFlow, code: string): Promise<TokenResponse> {
+  return redeemAuthorizationCode({
+    tokenUrl: flow.metadata.token_endpoint,
+    clientId: flow.config.clientId,
+    clientSecret: flow.config.clientSecret,
     code,
-    code_verifier: flow.codeVerifier,
-    redirect_uri: flow.redirectUri,
+    codeVerifier: flow.codeVerifier,
+    redirectUri: flow.redirectUri,
   });
-  if (flow.config.clientSecret) {
-    body.set("client_secret", flow.config.clientSecret);
-  }
-
-  const response = await fetch(flow.metadata.token_endpoint, {
-    method: "POST",
-    headers: {
-      accept: "application/json",
-      "content-type": "application/x-www-form-urlencoded",
-      "user-agent": USER_AGENT,
-    },
-    body,
-    signal: AbortSignal.timeout(OAUTH_FETCH_TIMEOUT_MS),
-  });
-
-  const payload = (await response.json()) as TokenResponse;
-  if (!response.ok || payload.error) {
-    const description = payload.error_description ?? payload.error ?? `${response.status} ${response.statusText}`;
-    throw new Error(`Token exchange failed: ${description}`);
-  }
-  return payload;
 }
 
+/** Validates the ID token of a flow (OpenID Connect Core §3.1.3.7) and returns its claims. */
 async function validateIdToken(flow: PendingFlow, idToken: string): Promise<Record<string, unknown>> {
   if (!flow.metadata.jwks_uri) {
     throw new Error("OIDC discovery document did not include a jwks_uri; cannot validate ID token");
   }
-  const jwks = createRemoteJWKSet(new URL(flow.metadata.jwks_uri));
-  const { payload } = await jwtVerify(idToken, jwks, {
+  return createIdTokenVerifier({
     issuer: flow.metadata.issuer,
-    audience: flow.config.clientId,
-  });
-  if (payload.nonce !== flow.nonce) {
-    throw new Error("OIDC nonce verification failed");
-  }
-  return payload;
-}
-
-async function validateGitHubToken(accessToken: string): Promise<Record<string, unknown>> {
-  // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- optional on UpstreamEndpoints, but GITHUB_ENDPOINTS always defines userinfoUrl.
-  const response = await fetch(GITHUB_ENDPOINTS.userinfoUrl!, {
-    headers: {
-      accept: "application/vnd.github+json",
-      authorization: `Bearer ${accessToken}`,
-      "user-agent": USER_AGENT,
-      "x-github-api-version": "2022-11-28",
-    },
-    signal: AbortSignal.timeout(OAUTH_FETCH_TIMEOUT_MS),
-  });
-  if (!response.ok) {
-    throw new Error(`GitHub token validation failed: ${response.status} ${response.statusText}`);
-  }
-  return (await response.json()) as Record<string, unknown>;
+    jwksUri: flow.metadata.jwks_uri,
+    clientId: flow.config.clientId,
+  }).verify(idToken, flow.nonce);
 }
 
 // ============================================================================
@@ -369,16 +318,18 @@ export function createBrowserOAuthLogin(options?: { readonly flowTimeoutMs?: num
         if (!tokenResponse.access_token) {
           throw new Error("GitHub token response did not include an access token");
         }
-        const claims = await validateGitHubToken(tokenResponse.access_token);
+        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- optional on UpstreamEndpoints, but GITHUB_ENDPOINTS always defines userinfoUrl.
+        const claims = await fetchUserProfile(GITHUB_ENDPOINTS.userinfoUrl!, tokenResponse.access_token);
         flow.resolve({ providerToken: tokenResponse.access_token, claims });
         return;
       }
 
-      if (!tokenResponse.id_token) {
+      const idToken = tokenResponse["id_token"];
+      if (typeof idToken !== "string" || idToken.length === 0) {
         throw new Error("OIDC token response did not include an id_token");
       }
-      const claims = await validateIdToken(flow, tokenResponse.id_token);
-      flow.resolve({ providerToken: tokenResponse.id_token, idToken: tokenResponse.id_token, claims });
+      const claims = await validateIdToken(flow, idToken);
+      flow.resolve({ providerToken: idToken, idToken, claims });
     } catch (err) {
       flow.reject(err instanceof Error ? err : new Error(String(err)));
       throw err;
@@ -389,10 +340,9 @@ export function createBrowserOAuthLogin(options?: { readonly flowTimeoutMs?: num
     const metadata = await resolveMetadata(config);
     const redirectUri = `${stripTrailingSlashes(config.redirectBaseUrl)}${callbackPath(config.provider)}`;
 
-    const codeVerifier = base64UrlRandom(48);
-    const codeChallenge = pkceChallenge(codeVerifier);
-    const state = base64UrlRandom(24);
-    const nonce = base64UrlRandom(24);
+    const { verifier: codeVerifier, challenge: codeChallenge } = createPkcePair();
+    const state = randomUrlSafe(24);
+    const nonce = randomUrlSafe(24);
 
     const tokenPromise = new Promise<BrowserOAuthResult>((resolve, reject) => {
       const timer = setTimeout(() => {

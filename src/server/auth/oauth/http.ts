@@ -7,7 +7,38 @@
 import { InvalidGrantError, ServerError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import { isLocalHost } from "../../../utils/string-helpers.js";
 
+/**
+ * SDK switch that permits OAuth over plain HTTP on a non-loopback address. The SDK reads it
+ * when its auth router module is loaded, so it has to be in the process environment at
+ * start-up — the framework's own `.env` and config-file loading happens later and never
+ * reaches `process.env`.
+ */
+export const INSECURE_ISSUER_ENV = "MCP_DANGEROUSLY_ALLOW_INSECURE_ISSUER_URL";
+
+/** Whether the operator has explicitly allowed OAuth over plain HTTP (see {@link INSECURE_ISSUER_ENV}). */
+export function insecureHttpAllowed(): boolean {
+  const value = process.env[INSECURE_ISSUER_ENV];
+  return value === "true" || value === "1";
+}
+
 export const OAUTH_FETCH_TIMEOUT_MS = 10_000;
+
+/**
+ * `res.locals` key under which the HTTP layer announces the issuer identifier it advertises
+ * in the authorization server metadata. Handlers that send the user agent back to the client
+ * add it to the authorization response as `iss` (RFC 9207).
+ *
+ * Carrying it per response — rather than configuring it on the provider — makes the `iss`
+ * value and the advertised `issuer` one and the same by construction; a mismatch would make
+ * RFC 9207-aware clients reject every login.
+ */
+export const OAUTH_ISSUER_LOCAL = "mcpOAuthIssuer";
+
+/** The issuer to put into an authorization response, when the HTTP layer announced one. */
+export function authorizationResponseIssuer(res: { locals?: Record<string, unknown> }): string | undefined {
+  const issuer = res.locals?.[OAUTH_ISSUER_LOCAL];
+  return typeof issuer === "string" && issuer.length > 0 ? issuer : undefined;
+}
 
 /**
  * Asserts that a fetch Response carries a JSON Content-Type before parsing.
@@ -27,6 +58,23 @@ export function assertJsonContentType(response: globalThis.Response, context: st
  * against XSS and local-file access via crafted redirect URIs (CWE-79 / CWE-601).
  */
 const DANGEROUS_REDIRECT_SCHEMES = new Set<string>(["javascript:", "data:", "vbscript:", "file:", "blob:"]);
+
+/**
+ * The same URL at another origin: `withOrigin("http://idp:9000/o/app/?x=1", "https://sso.example.com")`
+ * is `https://sso.example.com/o/app/?x=1`.
+ *
+ * Everything after the origin is kept exactly as written wherever that can be told apart —
+ * an issuer identifier is compared character by character, so `…/app` must not become
+ * `…/app/` on the way.
+ */
+export function withOrigin(url: string, origin: string): string {
+  const parsed = new URL(url);
+  const rest = url.slice(parsed.origin.length);
+  // The written origin can differ from the parsed one (explicit default port, upper case);
+  // then the text after it cannot be cut out by length and the parsed parts are used.
+  const verbatim = url.startsWith(parsed.origin) && (rest === "" || /^[/?#]/.test(rest));
+  return origin + (verbatim ? rest : parsed.pathname + parsed.search + parsed.hash);
+}
 
 /**
  * Parses and validates a client redirect URI for the OAuth callback.
@@ -112,8 +160,9 @@ export async function fetchToken(
   tokenUrl: string,
   params: Record<string, string>,
   contentType: "form" | "json",
+  extraHeaders: Readonly<Record<string, string>> = {},
 ): Promise<globalThis.Response> {
-  const headers: Record<string, string> = { Accept: "application/json" };
+  const headers: Record<string, string> = { Accept: "application/json", ...extraHeaders };
   let body: string;
 
   if (contentType === "json") {

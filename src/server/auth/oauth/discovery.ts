@@ -20,7 +20,7 @@
 
 import { logger as baseLogger } from "../../../logger/index.js";
 import { isLocalHost, stripTrailingSlashes } from "../../../utils/string-helpers.js";
-import { assertJsonContentType, OAUTH_FETCH_TIMEOUT_MS } from "./http.js";
+import { assertJsonContentType, INSECURE_ISSUER_ENV, insecureHttpAllowed, OAUTH_FETCH_TIMEOUT_MS } from "./http.js";
 
 // ============================================================================
 // Logger
@@ -58,6 +58,7 @@ const BLOCKED_HOST_PATTERNS: readonly RegExp[] = [
   /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/, // 10.0.0.0/8
   /^172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}$/, // 172.16.0.0/12
   /^192\.168\.\d{1,3}\.\d{1,3}$/, // 192.168.0.0/16
+  /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}$/, // 100.64.0.0/10 (carrier-grade NAT, Tailscale)
   /^169\.254\.\d{1,3}\.\d{1,3}$/, // Link-local
   /^0\.0\.0\.0$/, // Unspecified
   /^\[?::1\]?$/, // IPv6 loopback
@@ -66,6 +67,9 @@ const BLOCKED_HOST_PATTERNS: readonly RegExp[] = [
   /^\[?fc00:/i, // IPv6 unique local
   /^\[?fd/i, // IPv6 unique local
 ];
+
+/** Link-local addresses — where cloud metadata services live. Never fetched, whoever asks. */
+const LINK_LOCAL_PATTERNS: readonly RegExp[] = [/^169\.254\.\d{1,3}\.\d{1,3}$/, /^\[?fe80:/i];
 
 /** Hostnames that are always blocked regardless of scheme */
 const BLOCKED_HOSTNAMES = new Set([
@@ -78,7 +82,7 @@ const BLOCKED_HOSTNAMES = new Set([
 // ============================================================================
 
 /**
- * Subset of an OpenID Connect Discovery document relevant for OAuth proxy flows.
+ * Subset of an OpenID Connect Discovery document relevant for signing users in.
  *
  * @see https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata
  */
@@ -104,8 +108,36 @@ export interface OidcDiscoveryDocument {
   /** JSON array of client authentication methods supported at the token endpoint */
   readonly token_endpoint_auth_methods_supported?: readonly string[];
 
-  /** The issuer identifier (must match the requested issuer URL) */
-  readonly issuer?: string;
+  /** Signature algorithms the provider may use for ID tokens */
+  readonly id_token_signing_alg_values_supported?: readonly string[];
+
+  /** PKCE challenge methods the provider supports (RFC 8414) */
+  readonly code_challenge_methods_supported?: readonly string[];
+
+  /** Whether authorization responses carry the issuer as `iss` (RFC 9207) */
+  readonly authorization_response_iss_parameter_supported?: boolean;
+
+  /**
+   * REQUIRED. The issuer identifier, exactly as the provider states it — the value its ID
+   * tokens carry as `iss`. Equal to the requested issuer URL apart from a trailing slash.
+   */
+  readonly issuer: string;
+}
+
+/** Options of {@link fetchOidcDiscovery} and {@link getOidcDiscovery}. */
+export interface OidcDiscoveryOptions {
+  /**
+   * Set this only for an issuer that comes from the server's own configuration.
+   *
+   * By default the issuer is treated as something that may have come from anywhere: it has
+   * to be a public HTTPS address (or loopback), so that a URL someone else supplied cannot
+   * point this server's requests at its internal network. An operator's own provider, on
+   * the other hand, very often lives on a private address — with this set, private hosts
+   * are accepted, and plain HTTP once plain-HTTP OAuth is allowed for the deployment.
+   *
+   * @default false
+   */
+  readonly trustedIssuer?: boolean | undefined;
 }
 
 /** Internal cache entry */
@@ -168,6 +200,67 @@ function validateDiscoveryUrl(url: string): void {
   }
 }
 
+/**
+ * Validates an address of the provider that an operator configured — the issuer, before its
+ * discovery document is fetched, or the address browsers reach the provider at.
+ *
+ * Unlike the endpoints a discovery document names, this URL is the operator's own statement
+ * of where their identity provider lives — and for a self-hosted provider that is very often
+ * a private address. Private hosts are therefore fine here. What is not: link-local and
+ * cloud-metadata addresses (never an identity provider), and plain HTTP beyond loopback
+ * unless the operator has allowed plain-HTTP OAuth for this deployment as a whole.
+ *
+ * @throws If the URL cannot be an identity provider this server should talk to
+ */
+export function validateProviderAddress(url: string): void {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error(`OIDC issuer is not a valid URL: ${url}`);
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  const isLocalhost = isLocalHost(hostname);
+
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error(`OIDC issuer must use HTTPS (got ${parsed.protocol}): ${url}`);
+  }
+  if (parsed.protocol === "http:" && !isLocalhost && !insecureHttpAllowed()) {
+    throw new Error(
+      `OIDC issuer must use HTTPS: ${url}. Plain HTTP is accepted for localhost, or — if the network ` +
+        `itself encrypts the traffic — when the server is started with ${INSECURE_ISSUER_ENV}=true.`,
+    );
+  }
+  if (BLOCKED_HOSTNAMES.has(hostname) || LINK_LOCAL_PATTERNS.some((pattern) => pattern.test(hostname))) {
+    throw new Error(`OIDC issuer targets a blocked host: ${parsed.hostname}`);
+  }
+}
+
+/** Applies the rule for an issuer: the strict one, unless the caller vouches for it. */
+function assertFetchableIssuer(discoveryUrl: string, options: OidcDiscoveryOptions): void {
+  if (options.trustedIssuer === true) validateProviderAddress(discoveryUrl);
+  else validateDiscoveryUrl(discoveryUrl);
+}
+
+/**
+ * Validates an endpoint a discovery document names. An endpoint on the issuer's own origin
+ * is covered by the operator's choice of issuer; one anywhere else has to be a public
+ * address, so a document cannot point this server's requests — which carry the client
+ * secret — at something internal.
+ *
+ * @throws If the endpoint must not be contacted
+ */
+function validateDiscoveredEndpoint(url: string, issuerOrigin: string): void {
+  let origin: string | undefined;
+  try {
+    origin = new URL(url).origin;
+  } catch {
+    // Not a URL at all — validateDiscoveryUrl reports it.
+  }
+  if (origin === issuerOrigin) return;
+  validateDiscoveryUrl(url);
+}
+
 // ============================================================================
 // Public API
 // ============================================================================
@@ -179,16 +272,20 @@ function validateDiscoveryUrl(url: string): void {
  * Prefer {@link getOidcDiscovery} for cached access.
  *
  * @param issuerUrl - OIDC issuer URL (e.g. `https://auth.example.com`)
+ * @param options - Whether the issuer is the server's own configuration (see {@link OidcDiscoveryOptions})
  * @returns Parsed and validated discovery document
- * @throws If the fetch fails or required fields are missing
+ * @throws If the issuer must not be contacted, the fetch fails or required fields are missing
  */
-export async function fetchOidcDiscovery(issuerUrl: string): Promise<OidcDiscoveryDocument> {
+export async function fetchOidcDiscovery(
+  issuerUrl: string,
+  options: OidcDiscoveryOptions = {},
+): Promise<OidcDiscoveryDocument> {
   const normalizedIssuer = stripTrailingSlashes(issuerUrl);
   const discoveryUrl = `${normalizedIssuer}/.well-known/openid-configuration`;
 
   // SSRF protection: validate URL before fetching (CWE-918)
   try {
-    validateDiscoveryUrl(discoveryUrl);
+    assertFetchableIssuer(discoveryUrl, options);
   } catch (err) {
     const reason = err instanceof Error ? err.message : "invalid URL";
     logger.error(LogMessages.SSRF_BLOCKED, discoveryUrl, reason);
@@ -223,6 +320,7 @@ export async function fetchOidcDiscovery(issuerUrl: string): Promise<OidcDiscove
   const missing: string[] = [];
   if (typeof data.authorization_endpoint !== "string") missing.push("authorization_endpoint");
   if (typeof data.token_endpoint !== "string") missing.push("token_endpoint");
+  if (typeof data.issuer !== "string") missing.push("issuer");
 
   if (missing.length > 0) {
     logger.error(LogMessages.MISSING_FIELDS, discoveryUrl, missing.join(", "));
@@ -249,11 +347,25 @@ export async function fetchOidcDiscovery(issuerUrl: string): Promise<OidcDiscove
         (s): s is string => typeof s === "string",
       ),
     }),
-    ...(typeof data.issuer === "string" && { issuer: data.issuer }),
+    ...(Array.isArray(data.id_token_signing_alg_values_supported) && {
+      id_token_signing_alg_values_supported: data.id_token_signing_alg_values_supported.filter(
+        (s): s is string => typeof s === "string",
+      ),
+    }),
+    ...(Array.isArray(data.code_challenge_methods_supported) && {
+      code_challenge_methods_supported: data.code_challenge_methods_supported.filter(
+        (s): s is string => typeof s === "string",
+      ),
+    }),
+    ...(data.authorization_response_iss_parameter_supported === true && {
+      authorization_response_iss_parameter_supported: true,
+    }),
+    issuer: data.issuer as string,
   };
 
-  // RFC 8414: issuer in the discovery document MUST match the requested issuer URL
-  if (document.issuer && stripTrailingSlashes(document.issuer) !== normalizedIssuer) {
+  // OIDC Discovery §4.3: the issuer in the document MUST match the one it was fetched for.
+  // Only a trailing slash is forgiven — operators write the issuer with or without it.
+  if (stripTrailingSlashes(document.issuer) !== normalizedIssuer) {
     logger.error(LogMessages.ISSUER_MISMATCH, normalizedIssuer, document.issuer);
     throw new Error(
       `OIDC discovery issuer mismatch: requested ${normalizedIssuer} but document declares ${document.issuer}. ` +
@@ -274,10 +386,11 @@ export async function fetchOidcDiscovery(issuerUrl: string): Promise<OidcDiscove
     ["revocation_endpoint", document.revocation_endpoint],
     ["jwks_uri", document.jwks_uri],
   ];
+  const issuerOrigin = new URL(discoveryUrl).origin;
   for (const [field, url] of endpointFields) {
     if (url === undefined) continue;
     try {
-      validateDiscoveryUrl(url);
+      validateDiscoveredEndpoint(url, issuerOrigin);
     } catch (err) {
       const reason = err instanceof Error ? err.message : "invalid URL";
       logger.error(LogMessages.SSRF_BLOCKED, url, reason);
@@ -308,8 +421,12 @@ export async function fetchOidcDiscovery(issuerUrl: string): Promise<OidcDiscove
 export async function getOidcDiscovery(
   issuerUrl: string,
   ttlMs: number = DEFAULT_DISCOVERY_TTL_MS,
+  options: OidcDiscoveryOptions = {},
 ): Promise<OidcDiscoveryDocument> {
   const normalizedIssuer = stripTrailingSlashes(issuerUrl);
+  // Before the cache is consulted: a document that was fetched for the operator's own
+  // issuer must not be handed to a caller who is not allowed to reach that issuer.
+  assertFetchableIssuer(`${normalizedIssuer}/.well-known/openid-configuration`, options);
   const cached = discoveryCache.get(normalizedIssuer);
 
   if (cached) {
@@ -321,7 +438,7 @@ export async function getOidcDiscovery(
     logger.debug(LogMessages.REFRESHING, normalizedIssuer, Math.floor(ageMs / 1000), Math.floor(ttlMs / 1000));
   }
 
-  const document = await fetchOidcDiscovery(normalizedIssuer);
+  const document = await fetchOidcDiscovery(normalizedIssuer, options);
 
   // Evict oldest entry if cache is full
   if (discoveryCache.size >= MAX_DISCOVERY_CACHE_SIZE && !discoveryCache.has(normalizedIssuer)) {
@@ -339,6 +456,65 @@ export async function getOidcDiscovery(
  */
 export function clearOidcDiscoveryCache(): void {
   discoveryCache.clear();
+}
+
+/**
+ * One resolved view per cached discovery document: as long as the document is the same, so
+ * is the object returned for it — callers can tell "nothing changed" by identity and keep
+ * what they built on top (e.g. the provider's key set).
+ */
+const resolvedByDocument = new WeakMap<OidcDiscoveryDocument, DiscoveredOidcProvider>();
+
+/** What {@link resolveOidcProvider} takes from a provider's discovery document. */
+export interface DiscoveredOidcProvider {
+  /** Issuer identifier as the provider states it — the `iss` of its ID tokens. */
+  readonly issuer: string;
+  readonly authorizationUrl: string;
+  readonly tokenUrl: string;
+  readonly userinfoUrl: string | undefined;
+  /** Where the provider publishes its ID-token signing keys. */
+  readonly jwksUri: string;
+  readonly idTokenSigningAlgorithms: readonly string[] | undefined;
+  readonly tokenEndpointAuthMethods: readonly string[] | undefined;
+  /** `undefined` when the provider does not say; PKCE with S256 is then attempted. */
+  readonly codeChallengeMethods: readonly string[] | undefined;
+  /** Whether the provider announces `iss` in its authorization responses (RFC 9207). */
+  readonly issParameterSupported: boolean;
+}
+
+/**
+ * Resolves an OIDC provider from its issuer URL via discovery. The discovery document is
+ * cached for `ttlMs` and fetched again afterwards, so a provider that changes its endpoints
+ * or was not reachable at first is picked up without a restart.
+ *
+ * @param issuer - The provider's issuer URL
+ * @param ttlMs - Cache TTL for the discovery document
+ * @returns Everything a sign-in through this provider needs
+ * @throws If discovery fails, or the provider publishes no signing keys (`jwks_uri`) — its
+ *   ID tokens could then not be validated
+ */
+export async function resolveOidcProvider(issuer: string, ttlMs?: number): Promise<DiscoveredOidcProvider> {
+  // The issuer of a configured provider is the operator's own statement of where it lives.
+  const discovery = await getOidcDiscovery(issuer, ttlMs, { trustedIssuer: true });
+  const known = resolvedByDocument.get(discovery);
+  if (known) return known;
+
+  if (!discovery.jwks_uri) {
+    throw new Error(`OIDC discovery for ${issuer} has no jwks_uri — ID tokens of this provider cannot be validated`);
+  }
+  const resolved: DiscoveredOidcProvider = {
+    issuer: discovery.issuer,
+    authorizationUrl: discovery.authorization_endpoint,
+    tokenUrl: discovery.token_endpoint,
+    userinfoUrl: discovery.userinfo_endpoint,
+    jwksUri: discovery.jwks_uri,
+    idTokenSigningAlgorithms: discovery.id_token_signing_alg_values_supported,
+    tokenEndpointAuthMethods: discovery.token_endpoint_auth_methods_supported,
+    codeChallengeMethods: discovery.code_challenge_methods_supported,
+    issParameterSupported: discovery.authorization_response_iss_parameter_supported === true,
+  };
+  resolvedByDocument.set(discovery, resolved);
+  return resolved;
 }
 
 /**

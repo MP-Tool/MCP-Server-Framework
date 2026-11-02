@@ -85,6 +85,8 @@ here when you upgrade from 1.2.
 - **A session belongs to the principal that opened it**: a session id is not a credential, yet any authenticated caller
   who knew one could read that session's stream or send requests into it. Requests from anyone else are now answered
   like an unknown session and logged as a security event.
+- **OIDC discovery is stricter**: the document must name its `issuer`, and it must match the configured one. A discovery
+  document that names another issuer, or a plain-HTTP issuer outside loopback, is now refused at start.
 
 ### Fixed
 
