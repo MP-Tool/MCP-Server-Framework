@@ -25,6 +25,8 @@ here when you upgrade from 1.2.
   credentials.
 - **DPoP** (RFC 9449): tokens bound to a key of the client, with single-use proofs and server nonces. On by default;
   `MCP_AUTH_DPOP=false` switches it off.
+- **Token store**: server-issued opaque tokens, stored only as SHA-256 digests, bound to client and resource. Refresh
+  tokens rotate on every use, and replaying a rotated one revokes the whole grant.
 
 ### Security
 
