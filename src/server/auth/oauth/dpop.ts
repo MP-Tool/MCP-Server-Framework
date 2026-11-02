@@ -33,6 +33,7 @@ import { calculateJwkThumbprint, EmbeddedJWK, jwtVerify } from "jose";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import { OAuthError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import { logAuditEvent } from "../../../logger/audit/index.js";
+import { noStore } from "./client-auth.js";
 import { isLocalHost } from "../../../utils/string-helpers.js";
 import { authorizationResponseIssuer } from "./http.js";
 import { ASYMMETRIC_ALGORITHMS, sha256Base64Url } from "./oidc-client.js";
@@ -391,8 +392,7 @@ export function createDpopTokenHandler(verifier: DpopVerifier, issuer: string): 
           });
         }
         sendDpopNonce(res, oauthError instanceof UseDpopNonceError ? oauthError.nonce : verifier.nonce());
-        res.setHeader("Cache-Control", "no-store");
-        res.setHeader("Pragma", "no-cache");
+        noStore(res);
         res.status(400).json(oauthError.toResponseObject());
       },
     );

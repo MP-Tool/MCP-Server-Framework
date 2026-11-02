@@ -31,14 +31,20 @@ import {
   InvalidClientError,
   InvalidRequestError,
   InvalidTargetError,
-  OAuthError,
-  ServerError,
   UnauthorizedClientError,
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import { logger as baseLogger } from "../../../logger/index.js";
-import { logAuditEvent } from "../../../logger/audit/index.js";
+import { auditActor, logAuditEvent } from "../../../logger/audit/index.js";
 import { assertedClientOf } from "./client-assertion.js";
-import { parseBasicAuth, sendClientAuthError, unverifiedRef, type BasicCredentials } from "./client-auth.js";
+import {
+  authorizationHeader,
+  noStore,
+  parseBasicAuth,
+  presentedClientIds,
+  refuseClient,
+  unverifiedRef,
+  type BasicCredentials,
+} from "./client-auth.js";
 import type { PublicJwk } from "./client-keys.js";
 import { currentDpopKey } from "./dpop.js";
 import type { TokenStore } from "./token-store.js";
@@ -145,8 +151,7 @@ export interface ClientCredentialsRevocationDeps {
 /** The secret-based credentials a client presented — with HTTP Basic or in the request body. */
 function extractCredentials(req: Request): BasicCredentials {
   const body = (req.body ?? {}) as Record<string, unknown>;
-  const authorization = typeof req.headers.authorization === "string" ? req.headers.authorization : undefined;
-  const basic = parseBasicAuth(authorization);
+  const basic = parseBasicAuth(authorizationHeader(req));
   const bodyId = typeof body["client_id"] === "string" ? body["client_id"] : undefined;
   const bodySecret = typeof body["client_secret"] === "string" ? body["client_secret"] : undefined;
 
@@ -267,29 +272,15 @@ function assertOwnCredentials(client: IdentifiedClient): void {
   if (!matches.includes(true)) throw new InvalidClientError("Invalid client credentials");
 }
 
-/** Answers a refused request (RFC 6749 §5.2) and records it. */
+/** Answers a refused request. Only a client the configuration knows is named; anything else stays a digest. */
 function refuse(
   res: Response,
   error: unknown,
   action: "client_credentials" | "client_revocation",
   client: IdentifiedClient | undefined,
 ): void {
-  const oauthError =
-    error instanceof OAuthError ? error : new ServerError("The authorization server encountered an error");
-  if (!(error instanceof OAuthError)) {
-    logger.error("%s failed: %s", action, error instanceof Error ? error.message : String(error));
-  }
-
-  // Only a client the configuration knows is named; anything else stays a digest.
   const named = client?.registered?.id ?? (client?.presented && unverifiedRef(client.presented.primary.clientId));
-  logAuditEvent({
-    category: "auth",
-    action,
-    outcome: oauthError instanceof ServerError ? "failure" : "denied",
-    detail: { ...(named !== undefined && { client: named }), error: oauthError.errorCode },
-  });
-
-  sendClientAuthError(res, oauthError);
+  refuseClient(res, error, action, named, logger);
 }
 
 // ============================================================================
@@ -316,8 +307,7 @@ export function createClientCredentialsHandler(deps: ClientCredentialsHandlerDep
       return;
     }
 
-    res.setHeader("Cache-Control", "no-store");
-    res.setHeader("Pragma", "no-cache");
+    noStore(res);
 
     let client: IdentifiedClient | undefined;
     try {
@@ -358,7 +348,7 @@ export function createClientCredentialsHandler(deps: ClientCredentialsHandlerDep
         category: "auth",
         action: "client_credentials",
         outcome: "success",
-        actor: { userId: authInfo.clientId },
+        actor: auditActor(undefined, { authInfo }),
         detail: { client: clientId, registered: registered !== undefined, method: client.method, scopes: tokens.scope },
       });
       res.status(200).json(tokens);
@@ -375,17 +365,7 @@ export function createClientCredentialsHandler(deps: ClientCredentialsHandlerDep
 /** The `client_id`s a revocation request names, however it authenticates. */
 function namedClientIds(req: Request, body: Record<string, unknown>): string[] {
   const asserted = assertedClientOf(req);
-  if (asserted !== undefined) return [asserted];
-  const ids: string[] = [];
-  if (typeof body["client_id"] === "string" && body["client_id"] !== "") ids.push(body["client_id"]);
-  try {
-    const authorization = typeof req.headers.authorization === "string" ? req.headers.authorization : undefined;
-    const basic = parseBasicAuth(authorization);
-    if (basic) ids.push(basic.primary.clientId, ...(basic.literal ? [basic.literal.clientId] : []));
-  } catch {
-    // Malformed Basic credentials are answered below, by whoever authenticates the request.
-  }
-  return ids;
+  return asserted !== undefined ? [asserted] : presentedClientIds(req, body);
 }
 
 /**
@@ -418,8 +398,7 @@ export function createClientCredentialsRevocationHandler(deps: ClientCredentials
       return;
     }
 
-    res.setHeader("Cache-Control", "no-store");
-    res.setHeader("Pragma", "no-cache");
+    noStore(res);
 
     let client: IdentifiedClient | undefined;
     try {

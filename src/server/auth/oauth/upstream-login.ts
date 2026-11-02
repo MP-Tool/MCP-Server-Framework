@@ -20,7 +20,7 @@ import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import { renderProviderRedirectPage as defaultRenderProviderRedirectPage } from "../login.js";
 import type { LoginPageRenderer } from "../login.js";
 import { logger as baseLogger } from "../../../logger/index.js";
-import { logAuditEvent } from "../../../logger/audit/index.js";
+import { auditActor, logAuditEvent } from "../../../logger/audit/index.js";
 import type { BrowserBinding } from "./browser-binding.js";
 import { parseClientRedirectUri } from "./http.js";
 import { createPkcePair, fetchUserProfile, randomUrlSafe, redeemAuthorizationCode } from "./oidc-client.js";
@@ -298,10 +298,7 @@ export function createUpstreamLogin(deps: UpstreamLoginDeps): UpstreamLoginHandl
       action: "login",
       outcome: "success",
       // A subject is unique at its provider only — the provider is part of who this is.
-      actor: {
-        userId: `${prov.name}:${who.subject}`,
-        ...(who.username !== undefined && { username: who.username }),
-      },
+      actor: auditActor(undefined, { userId: `${prov.name}:${who.subject}`, extra: { username: who.username } }),
       detail: { method: "provider", provider: prov.name },
     });
     return {

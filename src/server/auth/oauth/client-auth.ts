@@ -10,19 +10,32 @@
  */
 
 import crypto from "node:crypto";
-import type { Response } from "express";
+import type { Request, Response } from "express";
 import {
   InvalidClientError,
+  OAuthError,
   ServerError,
   TemporarilyUnavailableError,
-  type OAuthError,
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
+import { logAuditEvent } from "../../../logger/audit/index.js";
+import type { Logger } from "../../../logger/index.js";
 
 /**
  * The challenge of the token and revocation endpoints: HTTP Basic (RFC 7617) is the HTTP
  * authentication scheme a client can use there (`client_secret_basic`).
  */
 export const BASIC_CHALLENGE = 'Basic realm="token", charset="UTF-8"';
+
+/** Marks an answer that carries or concerns credentials as not to be stored (RFC 6749 §5.1). */
+export function noStore(res: Response): void {
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Pragma", "no-cache");
+}
+
+/** The `Authorization` header, unless it was sent more than once. */
+export function authorizationHeader(req: Request): string | undefined {
+  return typeof req.headers.authorization === "string" ? req.headers.authorization : undefined;
+}
 
 /**
  * Answers a token or revocation request that was refused (RFC 6749 §5.2): a client that
@@ -34,8 +47,7 @@ export const BASIC_CHALLENGE = 'Basic realm="token", charset="UTF-8"';
  * indicate which HTTP authentication schemes are supported". Here that is Basic.
  */
 export function sendClientAuthError(res: Response, error: OAuthError): void {
-  res.setHeader("Cache-Control", "no-store");
-  res.setHeader("Pragma", "no-cache");
+  noStore(res);
   if (error instanceof InvalidClientError) {
     res.setHeader("WWW-Authenticate", BASIC_CHALLENGE);
     res.status(401).json(error.toResponseObject());
@@ -107,4 +119,52 @@ export function parseBasicAuth(header: string | undefined): BasicCredentials | u
  */
 export function unverifiedRef(value: string): string {
   return `sha256:${crypto.createHash("sha256").update(value).digest("hex").slice(0, 16)}`;
+}
+
+/**
+ * The `client_id`s a request names, in the body or with HTTP Basic. Claims, not verified yet.
+ *
+ * @param body - The parsed request body
+ */
+export function presentedClientIds(req: Request, body: Record<string, unknown>): string[] {
+  const ids = new Set<string>();
+  if (typeof body["client_id"] === "string" && body["client_id"] !== "") ids.add(body["client_id"]);
+  try {
+    const basic = parseBasicAuth(authorizationHeader(req));
+    if (basic) {
+      ids.add(basic.primary.clientId);
+      if (basic.literal) ids.add(basic.literal.clientId);
+    }
+  } catch {
+    // Malformed Basic credentials are answered by whoever authenticates the request.
+  }
+  return [...ids];
+}
+
+/**
+ * Answers a client that was refused and records it. Anything but an `OAuthError` is a failure of
+ * this server: it is logged, and the client gets a generic answer.
+ *
+ * @param action - The audit action
+ * @param client - How to name the client in the audit trail (see {@link unverifiedRef})
+ */
+export function refuseClient(
+  res: Response,
+  error: unknown,
+  action: string,
+  client: string | undefined,
+  logger: Logger,
+): void {
+  const oauthError =
+    error instanceof OAuthError ? error : new ServerError("The authorization server encountered an error");
+  if (!(error instanceof OAuthError)) {
+    logger.error("%s failed: %s", action, error instanceof Error ? error.message : String(error));
+  }
+  logAuditEvent({
+    category: "auth",
+    action,
+    outcome: oauthError instanceof ServerError ? "failure" : "denied",
+    detail: { ...(client !== undefined && { client }), error: oauthError.errorCode },
+  });
+  sendClientAuthError(res, oauthError);
 }

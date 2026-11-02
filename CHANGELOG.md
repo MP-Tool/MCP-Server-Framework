@@ -243,6 +243,8 @@ here when you upgrade from 1.2.
 - Audit records build their actor in one place, `auditActor()`, and one principal resolves to one id through
   `authIdentityKey()`, instead of four hand-written literals.
 - The auth middleware's ways to authenticate share one ending (`completeAuth`), one challenge builder and one header reader.
+- Client refusals, the `client_id`s a request names, `no-store` answers and the audit actors of sign-ins each have one
+  implementation in `oauth/client-auth`.
 
 ### Dependencies
 

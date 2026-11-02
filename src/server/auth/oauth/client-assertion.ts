@@ -26,14 +26,11 @@ import { decodeJwt, decodeProtectedHeader, errors as joseErrors, importJWK, jwtV
 import {
   InvalidClientError,
   InvalidRequestError,
-  OAuthError,
-  ServerError,
   TemporarilyUnavailableError,
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import { logger as baseLogger } from "../../../logger/index.js";
-import { logAuditEvent } from "../../../logger/audit/index.js";
 import { stripTrailingSlashes } from "../../../utils/string-helpers.js";
-import { parseBasicAuth, sendClientAuthError, unverifiedRef } from "./client-auth.js";
+import { presentedClientIds, refuseClient, unverifiedRef } from "./client-auth.js";
 import type { PublicJwk } from "./client-keys.js";
 import { authorizationResponseIssuer } from "./http.js";
 import { ASYMMETRIC_ALGORITHMS } from "./oidc-client.js";
@@ -182,19 +179,7 @@ function readClaim(assertion: string): AssertionClaim {
 
 /** The `client_id`s a request without an assertion claims to come from. */
 function claimedClientIds(req: Request, body: Record<string, unknown>): string[] {
-  const ids = new Set<string>();
-  if (typeof body["client_id"] === "string") ids.add(body["client_id"]);
-  try {
-    const authorization = typeof req.headers.authorization === "string" ? req.headers.authorization : undefined;
-    const basic = parseBasicAuth(authorization);
-    if (basic) {
-      ids.add(basic.primary.clientId);
-      if (basic.literal) ids.add(basic.literal.clientId);
-    }
-  } catch {
-    // Malformed Basic credentials are answered by whoever authenticates the request.
-  }
-  return [...ids].filter((id) => id !== "" && id.length <= MAX_CLIENT_ID_LENGTH);
+  return presentedClientIds(req, body).filter((id) => id.length <= MAX_CLIENT_ID_LENGTH);
 }
 
 /**
@@ -325,21 +310,10 @@ export function createClientAssertionHandler(deps: ClientAssertionDeps): Request
       authenticated.set(req, clientId);
       logger.debug("Client %s authenticated with private_key_jwt", clientId);
     } catch (error) {
-      const oauthError =
-        error instanceof OAuthError ? error : new ServerError("The authorization server encountered an error");
-      if (!(error instanceof OAuthError)) {
-        logger.error("Client assertion check failed: %s", error instanceof Error ? error.message : String(error));
-      }
       // Only a client that is known to hold a key is named; a claimed id stays a digest.
       const claimed =
         clientId ?? (typeof body["client_id"] === "string" ? unverifiedRef(body["client_id"]) : undefined);
-      logAuditEvent({
-        category: "auth",
-        action: "client_assertion",
-        outcome: oauthError instanceof ServerError ? "failure" : "denied",
-        detail: { ...(claimed !== undefined && { client: claimed }), error: oauthError.errorCode },
-      });
-      sendClientAuthError(res, oauthError);
+      refuseClient(res, error, "client_assertion", claimed, logger);
       return;
     }
     next();

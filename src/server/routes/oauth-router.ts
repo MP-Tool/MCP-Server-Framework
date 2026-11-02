@@ -41,7 +41,7 @@ import { logger as baseLogger } from "../../logger/index.js";
 import { logAuditEvent } from "../../logger/audit/index.js";
 import { stripTrailingSlashes } from "../../utils/string-helpers.js";
 import type { ClientAssertionSupport, DpopSupport } from "../auth/types.js";
-import { BASIC_CHALLENGE, parseBasicAuth } from "../auth/oauth/client-auth.js";
+import { authorizationHeader, BASIC_CHALLENGE, noStore, parseBasicAuth } from "../auth/oauth/client-auth.js";
 import { INSECURE_ISSUER_ENV, insecureHttpAllowed } from "../auth/oauth/http.js";
 
 // ============================================================================
@@ -161,7 +161,7 @@ const CLIENT_AUTH_METHODS = ["client_secret_basic", "client_secret_post", "none"
  * Mount it behind a urlencoded body parser and in front of the SDK handler.
  */
 function acceptBasicClientAuth(req: Request, res: Response, next: () => void): void {
-  const authorization = typeof req.headers.authorization === "string" ? req.headers.authorization : undefined;
+  const authorization = authorizationHeader(req);
   if (authorization === undefined || !/^Basic\s/i.test(authorization)) {
     next();
     return;
@@ -169,7 +169,7 @@ function acceptBasicClientAuth(req: Request, res: Response, next: () => void): v
 
   const refuse = (status: number, error: string, description: string): void => {
     if (status === 401) res.setHeader("WWW-Authenticate", BASIC_CHALLENGE);
-    res.setHeader("Cache-Control", "no-store");
+    noStore(res);
     res.status(status).json({ error, error_description: description });
   };
 

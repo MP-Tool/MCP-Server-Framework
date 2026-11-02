@@ -29,6 +29,7 @@ import { InsufficientScopeError, InvalidTokenError, OAuthError } from "@modelcon
 
 import type { AuthContext } from "../auth/auth-context.js";
 import type { AuthInfo, AuthenticatedExtra, AuthProvider, RequestAuthenticator } from "../auth/types.js";
+import { authorizationHeader } from "../auth/oauth/client-auth.js";
 import {
   boundKeyOf,
   InvalidDpopProofError,
@@ -179,11 +180,6 @@ export function extractBearerToken(authHeader: string | undefined): string | und
 /** The token of a well-formed `Authorization` header in the scheme the pattern describes. */
 function schemeToken(authHeader: string | undefined, pattern: RegExp): string | undefined {
   return authHeader ? pattern.exec(authHeader)?.[1] : undefined;
-}
-
-/** The `Authorization` header, unless it was sent more than once. */
-function authorizationHeader(req: Request): string | undefined {
-  return typeof req.headers.authorization === "string" ? req.headers.authorization : undefined;
 }
 
 /** The minimal verifier shape the token paths work with. */
