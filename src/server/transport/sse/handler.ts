@@ -19,7 +19,8 @@ import type { SessionFactory } from "../types.js";
 import { TRANSPORT_LOG_COMPONENTS, SESSION_ID_DISPLAY_LENGTH } from "../constants.js";
 import { SESSION_CLOSE_REASONS } from "../../session/index.js";
 import type { SessionManager } from "../../session/index.js";
-import { buildSessionAuth, closeSessionOnDisconnect } from "../session-wiring.js";
+import { buildSessionAuth, closeSessionOnDisconnect, isSessionPrincipal } from "../session-wiring.js";
+import { logSecurityEvent } from "../../middleware/logging.js";
 
 const logger = baseLogger.child({ component: TRANSPORT_LOG_COMPONENTS.SSE });
 
@@ -195,6 +196,18 @@ export class SseRequestHandler {
         endpoint,
         sessionId.substring(0, SESSION_ID_DISPLAY_LENGTH),
       );
+      res.status(HttpStatus.NOT_FOUND).send(TransportErrorMessage.SESSION_NOT_FOUND);
+      return;
+    }
+
+    // A session id is not a credential: only the principal that opened the session may post
+    // to it. Anyone else gets the same answer as for an unknown session.
+    if (!isSessionPrincipal(session.auth, req)) {
+      logSecurityEvent("Session request rejected: authenticated principal does not own the session", {
+        method: req.method,
+        path: req.path,
+        sessionId: sessionId.substring(0, SESSION_ID_DISPLAY_LENGTH),
+      });
       res.status(HttpStatus.NOT_FOUND).send(TransportErrorMessage.SESSION_NOT_FOUND);
       return;
     }

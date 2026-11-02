@@ -15,7 +15,8 @@ import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 
 import { SESSION_CLOSE_REASONS } from "../../session/index.js";
 import type { SessionManager } from "../../session/index.js";
-import { buildSessionAuth, closeSessionOnDisconnect } from "../session-wiring.js";
+import { buildSessionAuth, closeSessionOnDisconnect, isSessionPrincipal } from "../session-wiring.js";
+import { logSecurityEvent } from "../../middleware/logging.js";
 import type { SessionFactory } from "../types.js";
 import { createSessionScopedEventStore } from "./session-scoped-event-store.js";
 import { JsonRpcErrorCode, HttpStatus, TransportErrorMessage } from "../../../errors/index.js";
@@ -85,7 +86,7 @@ export class StatefulHandler implements TransportRequestHandler {
     }
 
     // Existing session → delegate to SDK transport
-    const transport = this.getTransport(sessionId);
+    const transport = this.getTransport(sessionId, req);
     if (!transport) {
       logger.warn(LogMessages.POST_SESSION_NOT_FOUND, shortId(sessionId));
       res.status(HttpStatus.NOT_FOUND).send(TransportErrorMessage.SESSION_NOT_FOUND);
@@ -113,7 +114,7 @@ export class StatefulHandler implements TransportRequestHandler {
       return;
     }
 
-    const transport = this.getTransport(sessionId);
+    const transport = this.getTransport(sessionId, req);
     if (!transport) {
       logger.warn(LogMessages.GET_SESSION_NOT_FOUND, shortId(sessionId));
       res.status(HttpStatus.NOT_FOUND).send(TransportErrorMessage.SESSION_NOT_FOUND_REINIT);
@@ -157,7 +158,7 @@ export class StatefulHandler implements TransportRequestHandler {
       return;
     }
 
-    const transport = this.getTransport(sessionId);
+    const transport = this.getTransport(sessionId, req);
     if (!transport) {
       res.status(HttpStatus.NOT_FOUND).send(TransportErrorMessage.SESSION_NOT_FOUND);
       return;
@@ -329,9 +330,21 @@ export class StatefulHandler implements TransportRequestHandler {
     return undefined;
   }
 
-  private getTransport(sessionId: string): StreamableHTTPServerTransport | undefined {
+  /**
+   * Resolves the session's transport for a request — only for the principal that opened the
+   * session. A request from anyone else is answered exactly like an unknown session id.
+   */
+  private getTransport(sessionId: string, req: Request): StreamableHTTPServerTransport | undefined {
     const session = this.sessionManager.get(sessionId);
     if (!session) return undefined;
+    if (!isSessionPrincipal(session.auth, req)) {
+      logSecurityEvent("Session request rejected: authenticated principal does not own the session", {
+        method: req.method,
+        path: req.path,
+        sessionId: shortId(sessionId),
+      });
+      return undefined;
+    }
     // @transport-downcast — Sessions in this handler are exclusively created with StreamableHTTP transport
     return session.transport.instance as StreamableHTTPServerTransport;
   }

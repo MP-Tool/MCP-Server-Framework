@@ -32,6 +32,23 @@ export function buildSessionAuth(req: Request): AuthContext | undefined {
 }
 
 /**
+ * Whether a request is made by the principal the session belongs to.
+ *
+ * A session id is not a credential (MCP: sessions must not be used for authentication):
+ * knowing one must not let another authenticated caller read that session's stream or
+ * drive its requests. The session records its principal when it is created; every later
+ * request has to be authenticated as the same one. Anonymous sessions match anonymous
+ * requests only.
+ *
+ * @param sessionAuth - The auth context the session was created with
+ * @param req - The incoming request, after the auth middleware has run
+ */
+export function isSessionPrincipal(sessionAuth: AuthContext, req: Request): boolean {
+  const requestPrincipal = req.mcp_authenticated_context?.userId ?? req.auth?.clientId;
+  return sessionAuth.userId === requestPrincipal;
+}
+
+/**
  * Close a session after a client disconnect — fire-and-forget with a warn-only
  * catch, so a failing close can never propagate into transport callbacks.
  */
