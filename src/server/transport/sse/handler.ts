@@ -19,9 +19,8 @@ import type { SessionFactory } from "../types.js";
 import { TRANSPORT_LOG_COMPONENTS } from "../constants.js";
 import { SESSION_CLOSE_REASONS } from "../../session/index.js";
 import type { SessionManager } from "../../session/index.js";
-import { buildSessionAuth, closeSessionOnDisconnect, isSessionPrincipal } from "../session-wiring.js";
-import { logSecurityEvent } from "../../middleware/logging.js";
-import { errorMessage } from "../../../utils/error-helpers.js";
+import { abandonSession, closeSession, findOwnSession, refuseWhenFull, registerSession } from "../session-wiring.js";
+import { once } from "../../../utils/once.js";
 import { sendJsonRpcError, shortId } from "../json-rpc-response.js";
 
 const logger = baseLogger.child({ component: TRANSPORT_LOG_COMPONENTS.SSE });
@@ -29,10 +28,7 @@ const logger = baseLogger.child({ component: TRANSPORT_LOG_COMPONENTS.SSE });
 /** @internal Log messages for SSE request handler */
 const LogMessages = {
   // Connection lifecycle
-  SESSION_LIMIT_REACHED: "Session limit reached, rejecting SSE connection",
-  SESSION_CREATE_FAILED: "Failed to create SSE session (capacity reached)",
   SESSION_CREATED: "SSE session created: %s",
-  SESSION_CLOSED: "SSE session closed: %s",
   SESSION_CONNECTION_ERROR: "MCP session connection error for session %s: %s",
   STREAM_CONNECTED: "SSE stream connected for session: %s",
   CONNECTION_SETUP_ERROR: "Error setting up SSE connection: %s",
@@ -76,19 +72,8 @@ export class SseRequestHandler {
    */
   /* v8 ignore start - SSE requires real SSE connections for testing */
   async handleConnection(req: Request, res: Response, messageEndpoint: string): Promise<void> {
-    // Check session limits: global capacity AND per-transport (SSE) limit.
-    // Both checks must pass before starting the SSE stream to avoid sending
-    // SSE headers and then immediately rejecting the session in create().
-    if (!this.sessionManager.hasCapacity() || !this.sessionManager.hasCapacityForTransport("sse")) {
-      logger.warn(LogMessages.SESSION_LIMIT_REACHED);
-      sendJsonRpcError(
-        res,
-        HttpStatus.SERVICE_UNAVAILABLE,
-        JsonRpcErrorCode.SERVER_ERROR,
-        TransportErrorMessage.TOO_MANY_SESSIONS,
-      );
-      return;
-    }
+    // Checked before the SSE stream starts: once its headers are out, a refusal has to close it.
+    if (refuseWhenFull(this.sessionManager, "sse", res, logger)) return;
 
     try {
       // Create our custom SSE transport
@@ -103,45 +88,21 @@ export class SseRequestHandler {
       // Create MCP session instance
       const mcpSession = this.sessionFactory();
 
-      // Bind the connecting GET request's verified auth to the session (shared
-      // wiring with the Streamable HTTP handler — see session-wiring.ts for why).
-      const auth = buildSessionAuth(req);
-
       // IMPORTANT: Create unified session BEFORE connecting MCP session!
-      const session = this.sessionManager.create({
-        id: sessionId,
-        transportType: "sse",
-        transport,
-        mcpSession,
-        ...(auth !== undefined && { auth }),
-      });
-
-      if (!session) {
-        logger.warn(LogMessages.SESSION_CREATE_FAILED);
-        // After transport.start(), SSE headers are already sent — cannot send JSON error.
-        // Close the transport; the client will detect the disconnection.
-        if (!res.headersSent) {
-          sendJsonRpcError(
-            res,
-            HttpStatus.SERVICE_UNAVAILABLE,
-            JsonRpcErrorCode.SERVER_ERROR,
-            TransportErrorMessage.TOO_MANY_SESSIONS,
-          );
-        }
-        await transport.close();
-        return;
-      }
+      const session = registerSession(
+        this.sessionManager,
+        req,
+        { id: sessionId, transportType: "sse", transport, mcpSession },
+        logger,
+      );
+      if (!session) return;
 
       logger.debug(LogMessages.SESSION_CREATED, sessionId);
 
-      // Guard against duplicate close (transport.onclose + req.on('close') fire independently)
-      let closed = false;
-      const closeOnce = (): void => {
-        if (closed) return;
-        closed = true;
-        logger.trace(LogMessages.SESSION_CLOSED, sessionId);
-        closeSessionOnDisconnect(this.sessionManager, sessionId, logger);
-      };
+      // transport.onclose and req.on('close') fire independently
+      const closeOnce = once(() => {
+        void closeSession(this.sessionManager, sessionId, SESSION_CLOSE_REASONS.CLIENT_DISCONNECT, logger);
+      });
 
       // Handle cleanup when connection closes
       transport.onclose = closeOnce;
@@ -154,22 +115,18 @@ export class SseRequestHandler {
       // waiting for the initialize message from the client.
       mcpSession.sdk.connect(transport).catch((err: unknown) => {
         logger.error(LogMessages.SESSION_CONNECTION_ERROR, sessionId, err);
-        void this.sessionManager.close(sessionId, SESSION_CLOSE_REASONS.ERROR).catch((closeErr: unknown) => {
-          logger.warn("Error closing session after connection failure: %s", errorMessage(closeErr));
-        });
+        void abandonSession(this.sessionManager, sessionId, { transport, mcpSession }, logger);
       });
 
       logger.debug(LogMessages.STREAM_CONNECTED, sessionId);
     } catch (error: unknown) {
       logger.error(LogMessages.CONNECTION_SETUP_ERROR, error);
-      if (!res.headersSent) {
-        sendJsonRpcError(
-          res,
-          HttpStatus.INTERNAL_SERVER_ERROR,
-          JsonRpcErrorCode.INTERNAL_ERROR,
-          TransportErrorMessage.INTERNAL_ERROR,
-        );
-      }
+      sendJsonRpcError(
+        res,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+        JsonRpcErrorCode.INTERNAL_ERROR,
+        TransportErrorMessage.INTERNAL_ERROR,
+      );
     }
   }
   /* v8 ignore stop */
@@ -200,21 +157,9 @@ export class SseRequestHandler {
       return;
     }
 
-    const session = this.sessionManager.get(sessionId);
+    const session = findOwnSession(this.sessionManager, sessionId, req);
     if (!session || session.transport.type !== "sse") {
       logger.warn(LogMessages.POST_REJECTED_SESSION_NOT_FOUND, endpoint, shortId(sessionId));
-      res.status(HttpStatus.NOT_FOUND).send(TransportErrorMessage.SESSION_NOT_FOUND);
-      return;
-    }
-
-    // A session id is not a credential: only the principal that opened the session may post
-    // to it. Anyone else gets the same answer as for an unknown session.
-    if (!isSessionPrincipal(session.auth, req)) {
-      logSecurityEvent("Session request rejected: authenticated principal does not own the session", {
-        method: req.method,
-        path: req.path,
-        sessionId: shortId(sessionId),
-      });
       res.status(HttpStatus.NOT_FOUND).send(TransportErrorMessage.SESSION_NOT_FOUND);
       return;
     }
@@ -230,14 +175,12 @@ export class SseRequestHandler {
       await transport.handlePostMessage(req, res, req.body);
     } catch (error: unknown) {
       logger.error(LogMessages.POST_ERROR, sessionId, error);
-      if (!res.headersSent) {
-        sendJsonRpcError(
-          res,
-          HttpStatus.INTERNAL_SERVER_ERROR,
-          JsonRpcErrorCode.INTERNAL_ERROR,
-          TransportErrorMessage.INTERNAL_ERROR,
-        );
-      }
+      sendJsonRpcError(
+        res,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+        JsonRpcErrorCode.INTERNAL_ERROR,
+        TransportErrorMessage.INTERNAL_ERROR,
+      );
     }
   }
   /* v8 ignore stop */

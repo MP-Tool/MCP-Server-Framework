@@ -258,6 +258,7 @@ here when you upgrade from 1.2.
 - `BoundedMap` moved to `utils/`, so the transport no longer imports from `auth/`. The OIDC discovery cache and the event store use it
   instead of their own capacity and sweep code.
 - Every refusal and failure of the HTTP layer answers through `sendJsonRpcError`: a JSON-RPC error with `id: null`, whichever route refuses. Legacy SSE message errors and the global handler no longer answer with their own shapes.
+- Both HTTP session handlers share one setup: `refuseWhenFull`, `registerSession`, `findOwnSession`, `closeSession`, `abandonSession` in `transport/session-wiring.ts`. A session that the limits refuse or that fails to connect now also releases its MCP session. Session ownership compares principals through `authIdentityKey`.
 
 ### Dependencies
 

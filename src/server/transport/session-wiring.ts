@@ -1,23 +1,73 @@
 /**
  * Shared session wiring for HTTP-based transport handlers.
  *
- * The Streamable HTTP stateful handler and the legacy SSE handler both bind a
- * connecting request's verified auth to the session and close the session on
- * client disconnect. Both bindings were historically duplicated per handler —
- * and the auth binding was independently missed (and fixed) in each one. This
- * module is the single place for that wiring so a future transport cannot
- * forget it.
+ * The Streamable HTTP stateful handler and the legacy SSE handler both refuse
+ * sessions over the limits, bind a connecting request's verified auth to the
+ * session, check that later requests come from its principal and close it when
+ * the client goes away. This module is the single place for that wiring, so a
+ * transport cannot forget any of it.
  *
  * @module server/transport/session-wiring
  */
 
-import type { Request } from "express";
+import type { Request, Response } from "express";
 import { createAuthContext } from "../auth/index.js";
 import type { AuthContext } from "../auth/index.js";
+import { HttpStatus, JsonRpcErrorCode, TransportErrorMessage } from "../../errors/index.js";
 import { SESSION_CLOSE_REASONS } from "../session/index.js";
-import type { SessionManager } from "../session/index.js";
+import type {
+  CreateSessionOptions,
+  Session,
+  SessionCloseReason,
+  SessionManager,
+  TransportType,
+} from "../session/index.js";
+import { logSecurityEvent } from "../middleware/logging.js";
 import type { Logger } from "../../logger/index.js";
+import { authIdentityKey } from "../../utils/auth-identity.js";
 import { errorMessage } from "../../utils/error-helpers.js";
+import { sendJsonRpcError, shortId } from "./json-rpc-response.js";
+
+const LogMessages = {
+  SESSION_LIMIT_REACHED: "Session limit reached, refusing a new %s session",
+  SESSION_REFUSED: "Session limit reached, closing session %s",
+  SESSION_CLOSE_ERROR: "Error closing session (%s): %s",
+  TRANSPORT_CLOSE_ERROR: "Error closing the transport of a refused or failed session: %s",
+  FOREIGN_PRINCIPAL: "Session request rejected: authenticated principal does not own the session",
+} as const;
+
+/** What a handler has set up for a new session, ready to be registered. */
+type NewSession = Pick<CreateSessionOptions, "transportType" | "transport" | "mcpSession"> & {
+  readonly id: string;
+};
+
+/**
+ * Answers a request for a new session with 503 when the limits leave no room, before anything
+ * is set up for it.
+ *
+ * @param pending - Sessions still being set up, which count against the global limit
+ * @returns Whether the request was refused
+ */
+export function refuseWhenFull(
+  sessionManager: SessionManager,
+  transportType: TransportType,
+  res: Response,
+  logger: Logger,
+  pending = 0,
+): boolean {
+  const { activeCount, maxSessions } = sessionManager.stats;
+  if (activeCount + pending < maxSessions && sessionManager.hasCapacityForTransport(transportType)) {
+    return false;
+  }
+  logger.warn(LogMessages.SESSION_LIMIT_REACHED, transportType);
+  sendJsonRpcError(
+    res,
+    HttpStatus.SERVICE_UNAVAILABLE,
+    JsonRpcErrorCode.SERVER_ERROR,
+    TransportErrorMessage.TOO_MANY_SESSIONS,
+  );
+  return true;
+}
 
 /**
  * Build the session's `AuthContext` from the connecting request's verified
@@ -25,11 +75,34 @@ import { errorMessage } from "../../utils/error-helpers.js";
  * and falls back to constructing one from the SDK's `req.auth`. Returns
  * `undefined` for anonymous requests.
  */
-export function buildSessionAuth(req: Request): AuthContext | undefined {
+function buildSessionAuth(req: Request): AuthContext | undefined {
   return (
     req.mcp_authenticated_context ??
     (req.auth ? createAuthContext(req.auth, req.auth.clientId, req.auth.scopes, req.auth.extra) : undefined)
   );
+}
+
+/**
+ * Registers a session under the connecting request's verified auth.
+ *
+ * The limits are checked once more here, as other sessions may have been created during the
+ * setup. A refused session is taken down, so the caller has nothing left to clean up.
+ *
+ * @returns The session, or `undefined` when the limits refused it
+ */
+export function registerSession(
+  sessionManager: SessionManager,
+  req: Request,
+  newSession: NewSession,
+  logger: Logger,
+): Session | undefined {
+  const auth = buildSessionAuth(req);
+  const session = sessionManager.create({ ...newSession, ...(auth !== undefined && { auth }) });
+  if (!session) {
+    logger.warn(LogMessages.SESSION_REFUSED, shortId(newSession.id));
+    void takeDown(newSession, logger);
+  }
+  return session;
 }
 
 /**
@@ -45,16 +118,71 @@ export function buildSessionAuth(req: Request): AuthContext | undefined {
  * @param req - The incoming request, after the auth middleware has run
  */
 export function isSessionPrincipal(sessionAuth: AuthContext, req: Request): boolean {
-  const requestPrincipal = req.mcp_authenticated_context?.userId ?? req.auth?.clientId;
-  return sessionAuth.userId === requestPrincipal;
+  const requestPrincipal = authIdentityKey({ userId: req.mcp_authenticated_context?.userId, authInfo: req.auth });
+  return authIdentityKey(sessionAuth) === requestPrincipal;
 }
 
 /**
- * Close a session after a client disconnect — fire-and-forget with a warn-only
- * catch, so a failing close can never propagate into transport callbacks.
+ * The session a request names, if it is the caller's. A request from anyone else looks the same
+ * as one naming an unknown session, so the answer gives away nothing.
  */
-export function closeSessionOnDisconnect(sessionManager: SessionManager, sessionId: string, logger: Logger): void {
-  void sessionManager.close(sessionId, SESSION_CLOSE_REASONS.CLIENT_DISCONNECT).catch((err: unknown) => {
-    logger.warn("Error closing session on client disconnect: %s", errorMessage(err));
-  });
+export function findOwnSession(sessionManager: SessionManager, sessionId: string, req: Request): Session | undefined {
+  const session = sessionManager.get(sessionId);
+  if (!session) return undefined;
+  if (!isSessionPrincipal(session.auth, req)) {
+    logSecurityEvent(LogMessages.FOREIGN_PRINCIPAL, {
+      method: req.method,
+      path: req.path,
+      sessionId: shortId(sessionId),
+    });
+    return undefined;
+  }
+  return session;
+}
+
+/**
+ * Closes a session from a transport callback or an error path. A failing close is logged and
+ * never thrown, so it cannot propagate into the callback or replace the caller's own error.
+ */
+export async function closeSession(
+  sessionManager: SessionManager,
+  sessionId: string,
+  reason: SessionCloseReason,
+  logger: Logger,
+): Promise<void> {
+  try {
+    await sessionManager.close(sessionId, reason);
+  } catch (err: unknown) {
+    logger.warn(LogMessages.SESSION_CLOSE_ERROR, reason, errorMessage(err));
+  }
+}
+
+/**
+ * Takes down a session whose setup failed, registered or not: the manager tears down a session
+ * it knows, what it does not know is closed here. Closing either part twice is safe.
+ *
+ * @param sessionId - The id, if the setup got as far as assigning one
+ */
+export async function abandonSession(
+  sessionManager: SessionManager,
+  sessionId: string | undefined,
+  parts: Pick<NewSession, "transport" | "mcpSession">,
+  logger: Logger,
+): Promise<void> {
+  if (sessionId !== undefined) {
+    await closeSession(sessionManager, sessionId, SESSION_CLOSE_REASONS.ERROR, logger);
+  }
+  await takeDown(parts, logger);
+}
+
+async function takeDown(
+  { transport, mcpSession }: Pick<NewSession, "transport" | "mcpSession">,
+  logger: Logger,
+): Promise<void> {
+  try {
+    await transport.close();
+  } catch (err: unknown) {
+    logger.warn(LogMessages.TRANSPORT_CLOSE_ERROR, errorMessage(err));
+  }
+  await mcpSession.dispose();
 }

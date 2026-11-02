@@ -46,6 +46,7 @@ import type { SecretScrubber } from "../../logger/index.js";
 import type { LogNotificationHandler, McpLogLevel } from "../../logger/core/index.js";
 import { MCP_LEVEL_ORDER } from "../../logger/core/constants.js";
 import { errorMessage } from "../../utils/error-helpers.js";
+import { once } from "../../utils/once.js";
 
 // ============================================================================
 // Types
@@ -599,13 +600,10 @@ export class McpSession implements LogNotificationHandler {
    * Sets up lifecycle callbacks on the underlying SDK server.
    */
   private setupLifecycleCallbacks(): void {
-    let closed = false;
-    this.sdk.server.onclose = () => {
-      if (closed) return;
-      closed = true;
+    this.sdk.server.onclose = once(() => {
       this.logger.trace(LogMessages.SESSION_CLOSED);
       this.onCloseCallback?.();
-    };
+    });
 
     this.sdk.server.onerror = (error: Error) => {
       this.logger.error(LogMessages.SESSION_ERROR, error.message);

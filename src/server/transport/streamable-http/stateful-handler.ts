@@ -15,8 +15,8 @@ import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 
 import { SESSION_CLOSE_REASONS } from "../../session/index.js";
 import type { SessionManager } from "../../session/index.js";
-import { buildSessionAuth, closeSessionOnDisconnect, isSessionPrincipal } from "../session-wiring.js";
-import { logSecurityEvent } from "../../middleware/logging.js";
+import { abandonSession, closeSession, findOwnSession, refuseWhenFull, registerSession } from "../session-wiring.js";
+import { once } from "../../../utils/once.js";
 import type { SessionFactory } from "../types.js";
 import { createSessionScopedEventStore } from "./session-scoped-event-store.js";
 import { JsonRpcErrorCode, HttpStatus, TransportErrorMessage } from "../../../errors/index.js";
@@ -25,7 +25,6 @@ import { TRANSPORT_LOG_COMPONENTS, MCP_HEADERS, SESSION_ID_QUERY_PARAMS } from "
 import { startSseKeepalive } from "../sse-keepalive.js";
 import type { TransportRequestHandler } from "./transport.js";
 
-import { errorMessage } from "../../../utils/error-helpers.js";
 import { sendJsonRpcError, shortId } from "../json-rpc-response.js";
 
 const logger = baseLogger.child({
@@ -39,8 +38,6 @@ const LogMessages = {
   POST_MESSAGE: "POST /mcp [%s] method=%s",
   SESSION_CREATING: "Creating new MCP session from %s",
   SESSION_INITIALIZED: "MCP Session initialized: %s",
-  SESSION_CAPACITY_REACHED: "MCP Session capacity reached, closing transport for %s",
-  SESSION_CLOSED: "MCP Session closed: %s",
   GET_SSE_OPENED: "GET /mcp SSE stream opened [%s]",
   GET_SESSION_NOT_FOUND: "GET /mcp rejected: MCP session not found [%s]",
   GET_SESSION_ID_FROM_QUERY:
@@ -196,46 +193,15 @@ export class StatefulHandler implements TransportRequestHandler {
   // ─────────────────────────────────────────────────────────────────────────
 
   private async createSession(req: Request, res: Response): Promise<void> {
-    // Atomic capacity check accounting for in-flight session creations.
-    // Without this, concurrent InitializeRequests can both pass hasCapacity()
-    // before either calls sessionManager.create(), leading to wasted SDK connections.
-    // Node.js is single-threaded: no await between stats read and increment → atomic.
-    const { activeCount, maxSessions } = this.sessionManager.stats;
-    if (activeCount + this.pendingCreations >= maxSessions) {
-      logger.warn(LogMessages.SESSION_CAPACITY_REACHED, "pre-check");
-      sendJsonRpcError(
-        res,
-        HttpStatus.SERVICE_UNAVAILABLE,
-        JsonRpcErrorCode.SERVER_ERROR,
-        TransportErrorMessage.TOO_MANY_SESSIONS,
-      );
-      return;
-    }
-
-    // Check per-transport limits (e.g., maxStreamableHttpSessions) before SDK handshake.
-    // Without this, the SDK sends InitializeResponse but sessionManager.create() rejects
-    // in the onsessioninitialized callback, leaving the client with a stale session ID.
-    if (!this.sessionManager.hasCapacityForTransport("http")) {
-      logger.warn(LogMessages.SESSION_CAPACITY_REACHED, "pre-check (per-transport)");
-      sendJsonRpcError(
-        res,
-        HttpStatus.SERVICE_UNAVAILABLE,
-        JsonRpcErrorCode.SERVER_ERROR,
-        TransportErrorMessage.TOO_MANY_SESSIONS,
-      );
-      return;
-    }
+    // Sessions still being set up count against the limit, so concurrent InitializeRequests cannot
+    // all pass and waste an SDK connection each. Also checked before the SDK handshake: a refusal
+    // after it would leave the client with a stale session id.
+    if (refuseWhenFull(this.sessionManager, "http", res, logger, this.pendingCreations)) return;
 
     this.pendingCreations++;
-
-    // Idempotent slot release — safe to call multiple times (onsessioninitialized, onclose, finally).
-    let slotReleased = false;
-    const releaseSlot = (): void => {
-      if (!slotReleased) {
-        slotReleased = true;
-        this.pendingCreations--;
-      }
-    };
+    const releaseSlot = once(() => {
+      this.pendingCreations--;
+    });
 
     logger.debug(LogMessages.SESSION_CREATING, req.ip || "unknown");
 
@@ -254,60 +220,33 @@ export class StatefulHandler implements TransportRequestHandler {
         onsessioninitialized: (sessionId: string) => {
           releaseSlot();
           logger.trace(LogMessages.SESSION_INITIALIZED, shortId(sessionId));
-          const auth = buildSessionAuth(req);
-          const session = this.sessionManager.create({
-            id: sessionId,
-            transportType: "http",
-            transport,
-            mcpSession,
-            ...(auth !== undefined && { auth }),
-          });
-
-          if (!session) {
-            logger.warn(LogMessages.SESSION_CAPACITY_REACHED, shortId(sessionId));
-            void transport.close().catch((err: unknown) => {
-              logger.warn("Failed to close transport after capacity rejection: %s", errorMessage(err));
-            });
-          }
+          registerSession(
+            this.sessionManager,
+            req,
+            { id: sessionId, transportType: "http", transport, mcpSession },
+            logger,
+          );
         },
       });
 
       /* v8 ignore start - SDK callback registration */
-      let transportClosed = false;
-      transport.onclose = () => {
-        if (transportClosed) return;
-        transportClosed = true;
+      transport.onclose = once(() => {
         releaseSlot();
         // Reclaim this session's stored events promptly (data minimization) — the
         // TTL sweep / capacity eviction remain the backstop for abandoned streams.
         scopedEventStore?.evictOwnStreams();
         const sid = transport.sessionId;
         if (sid) {
-          logger.trace(LogMessages.SESSION_CLOSED, shortId(sid));
-          closeSessionOnDisconnect(this.sessionManager, sid, logger);
+          void closeSession(this.sessionManager, sid, SESSION_CLOSE_REASONS.CLIENT_DISCONNECT, logger);
         }
-      };
+      });
       /* v8 ignore stop */
 
       try {
         await mcpSession.sdk.connect(transport);
         await transport.handleRequest(req, res, req.body);
       } catch (connectError) {
-        // Cleanup transport and session on connect/handleRequest failure
-        // to prevent resource leaks (transport stays open, session never closed).
-        try {
-          await transport.close();
-        } catch {
-          // Best-effort — transport may already be closed
-        }
-        const sid = transport.sessionId;
-        if (sid) {
-          try {
-            await this.sessionManager.close(sid, SESSION_CLOSE_REASONS.ERROR);
-          } catch {
-            // Best-effort — session may not have been fully created
-          }
-        }
+        await abandonSession(this.sessionManager, transport.sessionId, { transport, mcpSession }, logger);
         throw connectError;
       }
     } finally {
@@ -344,16 +283,8 @@ export class StatefulHandler implements TransportRequestHandler {
    * session. A request from anyone else is answered exactly like an unknown session id.
    */
   private getTransport(sessionId: string, req: Request): StreamableHTTPServerTransport | undefined {
-    const session = this.sessionManager.get(sessionId);
+    const session = findOwnSession(this.sessionManager, sessionId, req);
     if (!session) return undefined;
-    if (!isSessionPrincipal(session.auth, req)) {
-      logSecurityEvent("Session request rejected: authenticated principal does not own the session", {
-        method: req.method,
-        path: req.path,
-        sessionId: shortId(sessionId),
-      });
-      return undefined;
-    }
     // @transport-downcast — Sessions in this handler are exclusively created with StreamableHTTP transport
     return session.transport.instance as StreamableHTTPServerTransport;
   }
