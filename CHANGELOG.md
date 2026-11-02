@@ -272,6 +272,7 @@ here when you upgrade from 1.2.
 - Every capability's request runs through `runBoundOperation`, with `checkScopes` and `safeComplete` in place of per-registry copies. `registerFromFactory` lives in `BaseRegistry`.
 - Config files and programmatic options map to config keys through type-checked tables (`config/option-mapping.ts`). `resolveTlsConfig`, `resolveHttpModes` and `resolveSessionLimits` are the one source for what they resolve.
 - One helper each for ID truncation (`truncateId`), the default scrubber instance, the scope calculation (`utils/scopes.ts`), URI template variables, the YAML/JSON top-level check and name validation. `createResultScrubber` and `validateName` are gone in favor of `createSecretScrubber` and `validateNonEmptyString`.
+- `setupSecurityMiddleware` is split into its CSP, Helmet and CORS parts.
 
 ### Dependencies
 

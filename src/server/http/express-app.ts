@@ -236,16 +236,24 @@ export interface ExpressAppOptions {
  * Configures security headers (Helmet), CORS, encoded-body rejection, and JSON body parser.
  */
 function setupSecurityMiddleware(app: express.Application, options?: ExpressAppOptions): void {
-  // ── Helmet (Security Headers) ──────────────────────────────────────────
-  // Build CSP option
-  let cspOption: boolean | { directives: Record<string, string[]> } | undefined;
-  if (options?.helmetCsp === "false") {
-    cspOption = false;
+  setupHelmet(app, options);
+  setupCors(app, options);
+
+  app.use(rejectEncodedRequestBodies);
+  app.use(express.json({ limit: options?.bodyLimit ?? "1mb" }));
+}
+
+/** The CSP option for Helmet, from `MCP_HELMET_CSP`: `"false"` disables it, a string replaces the default. */
+function buildCspOption(helmetCsp: string | undefined): false | { directives: Record<string, string[]> } {
+  if (helmetCsp === "false") {
     logger.warn("Content Security Policy (CSP) is disabled via configuration — this reduces XSS protection");
-  } else if (options?.helmetCsp) {
+    return false;
+  }
+
+  if (helmetCsp) {
     // Parse directive string: "default-src 'self'; script-src 'none'" → object
     const directives: Record<string, string[]> = {};
-    for (const part of options.helmetCsp.split(";")) {
+    for (const part of helmetCsp.split(";")) {
       const trimmed = part.trim();
       if (!trimmed) continue;
       const [name, ...values] = trimmed.split(/\s+/);
@@ -263,22 +271,25 @@ function setupSecurityMiddleware(app: express.Application, options?: ExpressAppO
           "Add \"form-action 'self'\" to restrict submissions to the same origin.",
       );
     }
-    cspOption = { directives };
-  } else {
-    // No custom CSP — use Helmet defaults, ensuring form-action 'self' is present. Without
-    // it, browsers allow form submissions to any origin, enabling login CSRF (attacker page
-    // submits credentials cross-origin to /authorize/local). Conditional rather than always
-    // spreading it in: depending on the installed Helmet version, the defaults may already
-    // include form-action — adding it again unconditionally makes Helmet throw ("duplicate
-    // directive"), since it treats the kebab-case and camelCase spellings as the same directive.
-    // getDefaultDirectives() returns string-array values at runtime; cast is safe.
-    const defaultDirectives = helmet.contentSecurityPolicy.getDefaultDirectives() as Record<string, string[]>;
-    cspOption = {
-      directives:
-        "form-action" in defaultDirectives ? defaultDirectives : { ...defaultDirectives, formAction: ["'self'"] },
-    };
+    return { directives };
   }
 
+  // No custom CSP — use Helmet defaults, ensuring form-action 'self' is present. Without
+  // it, browsers allow form submissions to any origin, enabling login CSRF (attacker page
+  // submits credentials cross-origin to /authorize/local). Conditional rather than always
+  // spreading it in: depending on the installed Helmet version, the defaults may already
+  // include form-action — adding it again unconditionally makes Helmet throw ("duplicate
+  // directive"), since it treats the kebab-case and camelCase spellings as the same directive.
+  // getDefaultDirectives() returns string-array values at runtime; cast is safe.
+  const defaultDirectives = helmet.contentSecurityPolicy.getDefaultDirectives() as Record<string, string[]>;
+  return {
+    directives:
+      "form-action" in defaultDirectives ? defaultDirectives : { ...defaultDirectives, formAction: ["'self'"] },
+  };
+}
+
+/** Security headers. */
+function setupHelmet(app: express.Application, options?: ExpressAppOptions): void {
   // Build frameguard option. 'false' disables X-Frame-Options (not recommended).
   const frameguardOption: { action: "deny" | "sameorigin" } | false =
     options?.helmetFrameOptions === "SAMEORIGIN"
@@ -296,7 +307,7 @@ function setupSecurityMiddleware(app: express.Application, options?: ExpressAppO
   app.use(
     helmet({
       strictTransportSecurity: hstsEnabled ? { maxAge: 15552000, includeSubDomains: true } : false,
-      contentSecurityPolicy: cspOption,
+      contentSecurityPolicy: buildCspOption(options?.helmetCsp),
       ...(frameguardOption !== false ? { frameguard: frameguardOption } : { frameguard: false }),
       referrerPolicy: { policy: "strict-origin-when-cross-origin" },
     }),
@@ -311,49 +322,48 @@ function setupSecurityMiddleware(app: express.Application, options?: ExpressAppO
         "Remove MCP_HELMET_HSTS=false to enable it, or ensure an upstream sets the header.",
     );
   }
+}
 
-  // ── CORS ────────────────────────────────────────────────────────────────
-  if (options?.corsOrigin && options.corsOrigin.length > 0) {
-    // CORS spec: credentials=true is invalid with origin='*'
-    if (options.corsCredentials && options.corsOrigin.includes("*")) {
-      throw new Error(
-        'Invalid CORS configuration: credentials cannot be used with wildcard origin "*". ' +
-          "Set MCP_CORS_ORIGIN to specific origins when MCP_CORS_CREDENTIALS=true.",
-      );
-    }
+/** Cross-origin access, only for the configured origins. */
+function setupCors(app: express.Application, options?: ExpressAppOptions): void {
+  if (!options?.corsOrigin || options.corsOrigin.length === 0) return;
 
-    // Warn about HTTP origins with credentials (tokens exposed to network sniffing)
-    if (options.corsCredentials) {
-      const insecureOrigins = options.corsOrigin.filter((origin) => {
-        try {
-          const url = new URL(origin);
-          if (url.protocol !== "http:") return false;
-          return !isLocalHost(url.hostname);
-        } catch {
-          return false;
-        }
-      });
-      if (insecureOrigins.length > 0) {
-        logger.warn(LogMessages.CORS_HTTP_CREDENTIALS, insecureOrigins.join(", "));
-      }
-    }
-
-    const origin = options.corsOrigin.includes("*") ? "*" : [...options.corsOrigin];
-    app.use(
-      cors({
-        origin,
-        credentials: options.corsCredentials ?? false,
-        // Let browser MCP clients read the session ID the SDK returns on initialize —
-        // without this it is hidden by the CORS response-header allowlist, so a cross-origin
-        // browser client cannot establish a stateful session. The same goes for the challenge
-        // of a 401 (RFC 9728 discovery starts from it) and the nonce for the next DPoP proof.
-        exposedHeaders: [MCP_HEADERS.SESSION_ID, "WWW-Authenticate", DPOP_NONCE_HEADER],
-      }),
+  // CORS spec: credentials=true is invalid with origin='*'
+  if (options.corsCredentials && options.corsOrigin.includes("*")) {
+    throw new Error(
+      'Invalid CORS configuration: credentials cannot be used with wildcard origin "*". ' +
+        "Set MCP_CORS_ORIGIN to specific origins when MCP_CORS_CREDENTIALS=true.",
     );
   }
 
-  app.use(rejectEncodedRequestBodies);
-  app.use(express.json({ limit: options?.bodyLimit ?? "1mb" }));
+  // Warn about HTTP origins with credentials (tokens exposed to network sniffing)
+  if (options.corsCredentials) {
+    const insecureOrigins = options.corsOrigin.filter((origin) => {
+      try {
+        const url = new URL(origin);
+        if (url.protocol !== "http:") return false;
+        return !isLocalHost(url.hostname);
+      } catch {
+        return false;
+      }
+    });
+    if (insecureOrigins.length > 0) {
+      logger.warn(LogMessages.CORS_HTTP_CREDENTIALS, insecureOrigins.join(", "));
+    }
+  }
+
+  const origin = options.corsOrigin.includes("*") ? "*" : [...options.corsOrigin];
+  app.use(
+    cors({
+      origin,
+      credentials: options.corsCredentials ?? false,
+      // Let browser MCP clients read the session ID the SDK returns on initialize —
+      // without this it is hidden by the CORS response-header allowlist, so a cross-origin
+      // browser client cannot establish a stateful session. The same goes for the challenge
+      // of a 401 (RFC 9728 discovery starts from it) and the nonce for the next DPoP proof.
+      exposedHeaders: [MCP_HEADERS.SESSION_ID, "WWW-Authenticate", DPOP_NONCE_HEADER],
+    }),
+  );
 }
 
 /**
