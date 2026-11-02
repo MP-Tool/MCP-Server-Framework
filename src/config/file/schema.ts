@@ -241,10 +241,41 @@ const authProviderSection = z
     client_secret: z.string().min(1),
     /** OAuth client secret. */
     secret: z.string().min(1),
+    /** Path to a file containing the client secret (Docker secrets). */
+    secret_file: z.string().min(1),
     /** OIDC issuer URL (required for `oidc`; optional override for `google`). */
     issuer: z.string().url(),
     /** Requested upstream scopes. */
     scopes: z.array(z.string().min(1)),
+    /** Address browsers reach the provider at, when it differs from `issuer` (scheme, host, port). */
+    redirect_host: z.string().url(),
+    /** Label of this provider's button on the login page. */
+    display_name: z.string().min(1),
+    /** MCP scopes granted to everyone who signs in through this provider, unless the server decides per user. */
+    granted_scopes: z.array(z.string().min(1)),
+  })
+  .partial();
+
+/**
+ * One pre-registered OAuth client under `[auth.clients.<id>]` — a machine client that
+ * authenticates with the `client_credentials` grant. The table key is the `client_id`.
+ */
+const authClientSection = z
+  .strictObject({
+    /** Whether this client is active. Defaults to true when omitted. */
+    enabled: z.boolean(),
+    /** Client secret (at least 32 characters). Prefer `secret_file`. */
+    secret: z.string().min(1),
+    /** Path to a file containing the client secret (Docker secrets). */
+    secret_file: z.string().min(1),
+    /** Public key (PEM or JWK) for authentication with a signed assertion (`private_key_jwt`). */
+    public_key: z.string().min(1),
+    /** Path to a file containing the public key (PEM or JWK). */
+    public_key_file: z.string().min(1),
+    /** Upper bound for the scopes this client can obtain. Omit for no bound. */
+    scopes: z.array(z.string().min(1)),
+    /** Free-form description, shown in logs and audit entries. */
+    description: z.string(),
   })
   .partial();
 
@@ -254,8 +285,22 @@ const authSection = z
     enabled: z.boolean(),
     /** Upstream OAuth providers, keyed by routing name (`[auth.providers.<name>]`). */
     providers: z.record(z.string(), authProviderSection),
+    /** Pre-registered `client_credentials` clients, keyed by client id (`[auth.clients.<id>]`). */
+    clients: z.record(z.string(), authClientSection),
     /** Required OAuth scopes for the /mcp endpoint (array of scope strings) */
     required_scopes: z.array(z.string().min(1)),
+    /** Access token lifetime as duration ('1h', '15m') or milliseconds. Env: MCP_AUTH_ACCESS_TOKEN_TTL */
+    access_token_ttl: z.union([z.number().int().min(10_000), z.string().regex(DURATION_REGEX)]),
+    /** Refresh token lifetime as duration ('30d') or milliseconds. Env: MCP_AUTH_REFRESH_TOKEN_TTL */
+    refresh_token_ttl: z.union([z.number().int().min(60_000), z.string().regex(DURATION_REGEX)]),
+    /** Opt-in for header-based API-key authentication. Env: MCP_AUTH_API_KEY_HEADER */
+    api_key_header: z.boolean(),
+    /** Clients that identify themselves by URL (metadata documents). Env: MCP_AUTH_CLIENT_METADATA */
+    client_metadata: z.boolean(),
+    /** Hosts such documents are accepted from; omit for any. Env: MCP_AUTH_CLIENT_METADATA_HOSTS */
+    client_metadata_hosts: z.array(z.string().min(1)),
+    /** Tokens bound to a key of the client (DPoP). Env: MCP_AUTH_DPOP */
+    dpop: z.boolean(),
   })
   .partial();
 
@@ -418,6 +463,14 @@ export function mapConfigToOverrides(config: ConfigFileData): Partial<FrameworkE
   if (config.auth) {
     const a = config.auth;
     if (a.required_scopes !== undefined) overrides.MCP_AUTH_REQUIRED_SCOPES = a.required_scopes;
+    if (a.access_token_ttl !== undefined)
+      overrides.MCP_AUTH_ACCESS_TOKEN_TTL = parseDuration(String(a.access_token_ttl));
+    if (a.refresh_token_ttl !== undefined)
+      overrides.MCP_AUTH_REFRESH_TOKEN_TTL = parseDuration(String(a.refresh_token_ttl));
+    if (a.api_key_header !== undefined) overrides.MCP_AUTH_API_KEY_HEADER = a.api_key_header;
+    if (a.client_metadata !== undefined) overrides.MCP_AUTH_CLIENT_METADATA = a.client_metadata;
+    if (a.client_metadata_hosts !== undefined) overrides.MCP_AUTH_CLIENT_METADATA_HOSTS = a.client_metadata_hosts;
+    if (a.dpop !== undefined) overrides.MCP_AUTH_DPOP = a.dpop;
   }
 
   return overrides;

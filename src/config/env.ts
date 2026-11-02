@@ -287,9 +287,8 @@ export const frameworkEnvSchema = z
      * Master switch for MCP-server user authentication (see `resolveAuthConfig()`).
      *
      * Tri-state: unset falls through to the config-file `[auth].enabled` flag, then to
-     * a consumer-chosen default. Only the literal string `"true"` (case-insensitive) is
-     * truthy — anything else (including `"1"`, `"yes"`) is `false`, consistent with
-     * every other boolean env var in this schema.
+     * a consumer-chosen default. Accepts `true`/`false`, `1`/`0`, `yes`/`no` and `on`/`off`
+     * in any case; anything else is a start error, like every boolean env var in this schema.
      *
      * @example 'true'
      */
@@ -305,6 +304,122 @@ export const frameworkEnvSchema = z
      */
     MCP_AUTH_REQUIRED_SCOPES: optionalCommaSeparatedList(),
 
+    /**
+     * Lifetime of the access tokens this server issues for credential logins and the
+     * `client_credentials` grant. Accepts durations like `'1h'`, `'15m'` or milliseconds.
+     *
+     * @default '1h'
+     */
+    MCP_AUTH_ACCESS_TOKEN_TTL: durationSchema("1h").pipe(z.number().int().min(10_000)),
+
+    /**
+     * Lifetime of the refresh tokens this server issues. A refresh token is rotated on every
+     * use; this is how long an unused one stays valid. Accepts durations like `'30d'`.
+     *
+     * @default '30d'
+     */
+    MCP_AUTH_REFRESH_TOKEN_TTL: durationSchema("30d").pipe(z.number().int().min(60_000)),
+
+    /**
+     * Opt-in switch for header-based API-key authentication (see `resolveAuthConfig()`).
+     *
+     * The framework only resolves the switch; the consumer decides which headers it accepts
+     * and passes a `RequestAuthenticator` when it is on.
+     *
+     * @default false
+     */
+    MCP_AUTH_API_KEY_HEADER: booleanFromEnv(false),
+
+    /**
+     * Shorthand for one pre-registered OAuth client of the `client_credentials` grant — the
+     * environment-variable form of an `[auth.clients.<id>]` config-file table.
+     *
+     * @example 'gateway'
+     */
+    MCP_AUTH_SERVICE_CLIENT_ID: z.string().min(1).optional(),
+
+    /** Secret of the shorthand client (at least 32 characters). Prefer the `_FILE` variant. */
+    MCP_AUTH_SERVICE_CLIENT_SECRET: z.string().min(1).optional(),
+
+    /** Path to a file holding the shorthand client's secret (Docker secrets). */
+    MCP_AUTH_SERVICE_CLIENT_SECRET_FILE: z.string().min(1).optional(),
+
+    /**
+     * Public key of the shorthand client, for authentication with a signed assertion
+     * (`private_key_jwt`) instead of — or next to — a secret: a PEM public key or a JWK.
+     * Prefer the `_FILE` variant; in a variable, line breaks may be written as `\n`.
+     */
+    MCP_AUTH_SERVICE_CLIENT_PUBLIC_KEY: z.string().min(1).optional(),
+
+    /** Path to a file holding the shorthand client's public key (PEM or JWK). */
+    MCP_AUTH_SERVICE_CLIENT_PUBLIC_KEY_FILE: z.string().min(1).optional(),
+
+    /** Upper bound for the scopes the shorthand client can obtain (comma-separated). */
+    MCP_AUTH_SERVICE_CLIENT_SCOPES: optionalCommaSeparatedList(),
+
+    /**
+     * Whether clients may identify themselves by URL (Client ID Metadata Documents): the
+     * `client_id` is an `https:` URL and the server fetches the client's metadata from it.
+     * Needs outbound HTTPS from the server; switch it off where there is none, and clients
+     * register dynamically instead.
+     *
+     * @default true
+     */
+    MCP_AUTH_CLIENT_METADATA: booleanFromEnv(true),
+
+    /**
+     * Hosts from which client metadata documents are accepted (comma-separated; `*.example.com`
+     * covers a domain and everything below it). Unset: any host.
+     *
+     * @example 'claude.ai,vscode.dev'
+     */
+    MCP_AUTH_CLIENT_METADATA_HOSTS: optionalCommaSeparatedList(),
+
+    /**
+     * Whether clients may have their tokens bound to a key of theirs (DPoP, RFC 9449). It is
+     * the client's choice per request; this only decides whether the server offers it.
+     *
+     * @default true
+     */
+    MCP_AUTH_DPOP: booleanFromEnv(true),
+
+    /**
+     * Shorthand for one OIDC sign-in provider — the environment-variable form of an
+     * `[auth.providers.oidc]` config-file table. Takes effect once the issuer, the client id
+     * and a secret are set.
+     *
+     * @example 'https://auth.example.com/application/o/my-app/'
+     */
+    MCP_AUTH_OIDC_ISSUER: z.string().url().optional(),
+
+    /**
+     * Address under which browsers reach the shorthand provider, when it differs from the
+     * issuer this server uses (scheme, host and port only) — e.g. the provider's public
+     * name, while `MCP_AUTH_OIDC_ISSUER` is its name inside the container network.
+     *
+     * @example 'https://sso.example.com'
+     */
+    MCP_AUTH_OIDC_REDIRECT_HOST: z.string().url().optional(),
+
+    /** Client id this server is registered with at the shorthand provider. */
+    MCP_AUTH_OIDC_CLIENT_ID: z.string().min(1).optional(),
+
+    /** Client secret at the shorthand provider. Prefer the `_FILE` variant. */
+    MCP_AUTH_OIDC_CLIENT_SECRET: z.string().min(1).optional(),
+
+    /** Path to a file holding the shorthand provider's client secret (Docker secrets). */
+    MCP_AUTH_OIDC_CLIENT_SECRET_FILE: z.string().min(1).optional(),
+
+    /**
+     * Label of the shorthand provider's button on the login page.
+     *
+     * @example 'Authentik'
+     */
+    MCP_AUTH_OIDC_NAME: z.string().min(1).optional(),
+
+    /** Scopes requested from the shorthand provider (comma-separated). @default openid,email,profile */
+    MCP_AUTH_OIDC_SCOPES: optionalCommaSeparatedList(),
+
     // The RFC 9728 Protected Resource Metadata URL is not a standalone setting: it is
     // derived from the server's base URL (`MCP_BASE_URL` → issuer origin) as
     // `{base}/.well-known/oauth-protected-resource`.
@@ -317,7 +432,7 @@ export const frameworkEnvSchema = z
      * Master switch for tool-result secret scrubbing (see `resolveScrubConfig()`).
      *
      * Tri-state: unset falls through to the consumer-provided base config, then to
-     * the scrubber's own default (on). Only the literal string `"true"` is truthy.
+     * the scrubber's own default (on).
      *
      * @example 'true'
      */

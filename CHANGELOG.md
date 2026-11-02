@@ -160,6 +160,9 @@ here when you upgrade from 1.2.
 - **A discovered config file with `[auth]` or `[security]` stops the start when invalid**
   (MP-Tool/komodo-mcp-server#191): discarding it could leave a server open because of a typo, as it then starts
   without its auth settings. Other invalid discovered files are still discarded with a logged error.
+- New auth settings, in the environment and in `[auth]`: token lifetimes, `MCP_AUTH_DPOP`, client metadata documents,
+  the API-key header switch, pre-registered clients under `[auth.clients.<id>]`, and more provider fields. The features
+  behind them follow below.
 
 ### Internal
 
