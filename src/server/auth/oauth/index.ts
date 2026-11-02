@@ -11,7 +11,7 @@
  * @module server/auth/oauth
  */
 
-export { createOAuthProvider, authInfoExpiry } from "./provider.js";
+export { createOAuthProvider, LoginDeniedError } from "./provider.js";
 export type {
   OAuthProviderConfig,
   GithubProviderConfig,
@@ -22,15 +22,29 @@ export type {
 } from "./provider.js";
 
 export type {
+  AuthorizationServerOptions,
+  ClientMetadataPolicy,
   OAuthProviderResult,
   OAuthProviderType,
   ProviderContext,
-  MapUserInfo,
-  OnTokenExchanged,
+  UpstreamIdentity,
+  UpstreamLogin,
+  UpstreamLoginConfig,
   UpstreamEndpoints,
   LocalLoginConfig,
 } from "./core.js";
 
+export type { ClientCredentialsConfig, ClientCredentialsRequest, RegisteredClient } from "./client-credentials.js";
+export type { RevalidatePrincipal } from "./token-store.js";
+
+// Client authentication with a key (private_key_jwt)
+export { parsePublicKeys } from "./client-keys.js";
+export type { PublicJwk } from "./client-keys.js";
+
+// DPoP (RFC 9449) — for resource servers with a token verifier of their own
+export { createDpopVerifier, boundKeyOf, InvalidDpopProofError, UseDpopNonceError } from "./dpop.js";
+export type { DpopVerifier, DpopVerifierOptions, DpopProofContext, SenderConstrainedAuthInfo } from "./dpop.js";
+
 export { fetchOidcDiscovery, getOidcDiscovery, clearOidcDiscoveryCache } from "./discovery.js";
-export type { OidcDiscoveryDocument } from "./discovery.js";
-// resolveOidcEndpoints: used only within oauth/ — not re-exported
+export type { OidcDiscoveryDocument, OidcDiscoveryOptions } from "./discovery.js";
+// resolveOidcProvider: used only within oauth/ — not re-exported

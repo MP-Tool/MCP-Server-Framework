@@ -20,13 +20,33 @@ export interface SelectableProvider {
   readonly displayName: string;
 }
 
+/** One credential login method offered on the login page (e.g. password, API key). */
+export interface LoginMethodDescriptor {
+  /** Method identifier — post it back as the `method` form field. */
+  readonly id: string;
+  /** Label of the method (tab / section title). */
+  readonly displayName: string;
+  /** Label of the identifier field, posted as `username`. */
+  readonly identifierLabel: string;
+  /** Label of the secret field, posted as `password`. */
+  readonly secretLabel: string;
+}
+
 /**
- * Local (username/password) form context passed to the login page renderer.
- * Carries OAuth client parameters so the form POST to `/authorize/local` can
- * mint an authorization code for the same client flow.
+ * Context of a pending sign-in, passed to the login page renderer: what the page's forms
+ * post back, who is asking, and the credential methods on offer.
+ *
+ * Every form on the page posts `redirect_uri`, `state` and `code_challenge` back unchanged —
+ * they identify the pending authorization request:
+ *
+ * - a **credential form** posts to `/authorize/local` with the credentials as `username` /
+ *   `password` and, when more than one method is offered, the chosen method's id as `method`;
+ * - a **provider button** is a form posting to `/authorize/upstream` with the provider's
+ *   `name` as `provider`. It has to be a POST from this page: that the person pressed it
+ *   here, having seen who is asking, is their consent to sign in for that client.
  */
 export interface LocalLoginForm {
-  /** Label for the form section. */
+  /** Label for the form section (the active method's display name). */
   readonly displayName: string;
   /** Client redirect URI from the authorize request. */
   readonly redirectUri: string;
@@ -34,6 +54,35 @@ export interface LocalLoginForm {
   readonly state: string;
   /** PKCE code challenge from the authorize request. */
   readonly codeChallenge: string;
+  /**
+   * All credential methods on offer, in configuration order — empty when people sign in
+   * through providers only, in which case no credential form is to be rendered. A POST
+   * without `method` selects the first one.
+   */
+  readonly methods?: readonly LoginMethodDescriptor[] | undefined;
+  /**
+   * Id of the method to show first — the one just submitted when re-rendering after an error.
+   * Absent when the page is shown again after a failed provider sign-in: the error passed
+   * along then belongs to none of the credential methods.
+   */
+  readonly activeMethod?: string | undefined;
+  /** Name the requesting OAuth client registered with, when it gave one. Untrusted — escape it. */
+  readonly clientName?: string | undefined;
+  /** Host the user is sent back to after signing in (from the client's redirect URI). */
+  readonly redirectHost?: string | undefined;
+  /**
+   * For a client that identifies itself by URL (a Client ID Metadata Document): the host
+   * that URL is on. Show it — the name above is whatever the document at that host says, so
+   * the host is what vouches for it.
+   */
+  readonly clientIdHost?: string | undefined;
+  /**
+   * Set together with {@link clientIdHost} when the sign-in returns to an address on the
+   * person's own device (a loopback redirect URI). Nobody can check that the application
+   * listening there is the client the document describes — any program on the device can
+   * start a sign-in under that name. Show a warning.
+   */
+  readonly localRedirect?: boolean | undefined;
 }
 
 /**
@@ -60,10 +109,11 @@ export interface LoginPageRenderer {
   /**
    * Render the provider/credential selection page shown at `GET /authorize`.
    *
-   * @param originalUrl - Full `/authorize` request URL (for provider links + form replay)
-   * @param providers - OAuth providers to offer (may be empty when only local login is enabled)
-   * @param localForm - Local form context, when local login is configured
-   * @param error - Optional error message (wrong credentials, OAuth error, etc.)
+   * @param originalUrl - The `/authorize` URL the page was requested with. Informational: the
+   *   server keeps it with the pending request, nothing has to be posted back.
+   * @param providers - Providers to offer (may be empty when only credential login is enabled)
+   * @param localForm - The pending sign-in: form fields, requesting client, credential methods
+   * @param error - Optional error message (wrong credentials, failed provider sign-in, etc.)
    */
   renderSelectionPage(
     originalUrl: string,
@@ -79,6 +129,22 @@ export interface LoginPageRenderer {
    * @param redirectUrl - MCP client's redirect_uri with code + state params
    */
   renderSuccessRedirectPage(redirectUrl: string): string;
+
+  /**
+   * Render the page that takes the person's browser on to the provider they picked. It is
+   * the answer to the form a provider button posts, and has to navigate by itself (meta
+   * refresh, with a link as fallback).
+   *
+   * An HTTP redirect cannot do this: the login page's Content-Security-Policy
+   * (`form-action 'self'`) makes browsers block a form submission that is redirected to
+   * another origin — the button would simply do nothing.
+   *
+   * Optional — the framework's built-in page is used when a renderer does not provide one.
+   *
+   * @param redirectUrl - The provider's authorization URL, complete with all parameters
+   * @param provider - The provider the person picked
+   */
+  renderProviderRedirectPage?(redirectUrl: string, provider: SelectableProvider): string;
 }
 
 // ============================================================================
@@ -128,26 +194,62 @@ export function renderSuccessRedirectPage(redirectUrl: string): string {
 }
 
 /**
+ * Renders the page that sends the browser on to an upstream provider
+ * (see {@link LoginPageRenderer.renderProviderRedirectPage}).
+ */
+export function renderProviderRedirectPage(redirectUrl: string, provider: SelectableProvider): string {
+  const safeUrl = escapeHtml(redirectUrl);
+  const name = escapeHtml(provider.displayName);
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="refresh" content="0; url=${safeUrl}">
+  <title>Continuing to ${name}</title>
+  <style>
+    ${BASE_CSS}
+    .card { text-align: center; }
+    .back { font-size: 0.8125rem; color: var(--accent); text-decoration: none; }
+    .back:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Continuing to ${name}&hellip;</h1>
+    <p>You will sign in there and come back here.</p>
+    <a href="${safeUrl}" class="back">Continue if not redirected automatically</a>
+  </div>
+</body>
+</html>`;
+}
+
+/**
  * Renders the unified login page with OAuth provider buttons and/or a local login form.
  */
 export function renderSelectionPage(
-  originalUrl: string,
+  _originalUrl: string,
   providers: readonly SelectableProvider[],
   localForm?: LocalLoginForm,
   error?: string,
 ): string {
-  const hasLocal = localForm !== undefined;
-  const hasProviders = providers.length > 0;
+  // An empty method list means: providers only, no credential form.
+  const hasLocal = localForm !== undefined && localForm.methods?.length !== 0;
+  // A provider button posts the pending request back, so it needs that context to exist.
+  const offered = localForm ? providers : [];
+  const hasProviders = offered.length > 0;
 
-  const providerButtons = providers
-    .map((prov) => {
-      const separator = originalUrl.includes("?") ? "&" : "?";
-      const href = `${originalUrl}${separator}provider=${encodeURIComponent(prov.name)}`;
-      return `<a href="${escapeHtml(href)}" class="provider-btn">
-        <span class="provider-icon">${providerIconSvg(prov.name)}</span>
-        <span>Continue with ${escapeHtml(prov.displayName)}</span>
-      </a>`;
-    })
+  const providerButtons = offered
+    .map(
+      (prov) => `<form method="POST" action="/authorize/upstream">
+        ${localForm ? pendingRequestFields(localForm) : ""}
+        <input type="hidden" name="provider" value="${escapeHtml(prov.name)}">
+        <button type="submit" class="provider-btn">
+          <span class="provider-icon">${providerIconSvg(prov.name)}</span>
+          <span>Continue with ${escapeHtml(prov.displayName)}</span>
+        </button>
+      </form>`,
+    )
     .join("\n");
 
   const errorBanner = error
@@ -163,25 +265,9 @@ export function renderSelectionPage(
 
   const divider = hasLocal && hasProviders ? `<div class="divider"><span>or</span></div>` : "";
 
-  const localFormHtml = localForm
-    ? `<form method="POST" action="/authorize/local" novalidate>
-        <input type="hidden" name="redirect_uri"  value="${escapeHtml(localForm.redirectUri)}">
-        <input type="hidden" name="state"          value="${escapeHtml(localForm.state)}">
-        <input type="hidden" name="code_challenge" value="${escapeHtml(localForm.codeChallenge)}">
-        <input type="hidden" name="authorize_url"  value="${escapeHtml(originalUrl)}">
-        <div class="field">
-          <label class="sr-only" for="username">Username</label>
-          <input id="username" type="text" name="username" class="input" placeholder="Username"
-                 autocomplete="username" autocapitalize="off" spellcheck="false" required>
-        </div>
-        <div class="field">
-          <label class="sr-only" for="password">Password</label>
-          <input id="password" type="password" name="password" class="input" placeholder="Password"
-                 autocomplete="current-password" required>
-        </div>
-        <button type="submit" class="submit-btn">Sign in</button>
-      </form>`
-    : "";
+  const localFormHtml = localForm && hasLocal ? renderCredentialForms(localForm) : "";
+
+  const clientNotice = localForm?.redirectHost ? renderClientNotice(localForm) : "";
 
   const subtitle =
     hasProviders && !hasLocal
@@ -205,14 +291,14 @@ export function renderSelectionPage(
       padding: 10px 16px; margin-bottom: 10px;
       border: 1px solid var(--border); border-radius: 8px;
       background: var(--card); font-size: 0.9375rem; font-weight: 500;
-      color: var(--text); text-decoration: none;
+      color: var(--text); text-decoration: none; font-family: inherit; cursor: pointer;
       transition: background 0.15s, border-color 0.15s, box-shadow 0.15s;
     }
     .provider-btn:hover {
       background: var(--hover); border-color: var(--accent);
       box-shadow: 0 0 0 3px var(--accent-ring);
     }
-    .provider-btn:last-of-type { margin-bottom: 0; }
+    form:last-of-type > .provider-btn { margin-bottom: 0; }
     .provider-icon { display: flex; align-items: center; flex-shrink: 0; color: var(--text); }
     .divider {
       display: flex; align-items: center; color: var(--muted);
@@ -247,6 +333,21 @@ export function renderSelectionPage(
       position: absolute; width: 1px; height: 1px; padding: 0;
       margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0;
     }
+    .client { font-size: 0.8125rem; color: var(--muted); margin-top: 1.25rem; line-height: 1.5; }
+    .client strong { color: var(--text); font-weight: 600; }
+    .client code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text); }
+    .client-warning {
+      font-size: 0.8125rem; line-height: 1.5; margin-top: 0.75rem; padding: 0.5rem 0.75rem;
+      border: 1px solid var(--warn-border); border-radius: 7px; background: var(--warn-bg); color: var(--warn-text);
+    }
+    .method-radio { position: absolute; opacity: 0; pointer-events: none; }
+    .method-tabs { display: flex; gap: 4px; margin-bottom: 1rem; border-bottom: 1px solid var(--border); }
+    .method-tabs label {
+      padding: 8px 12px; font-size: 0.875rem; font-weight: 500; color: var(--muted);
+      cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px;
+    }
+    .method-panel { display: none; }
+    ${methodTabCss(localForm?.methods?.length ?? 0)}
   </style>
 </head>
 <body>
@@ -257,9 +358,117 @@ export function renderSelectionPage(
     ${providerButtons}
     ${divider}
     ${localFormHtml}
+    ${clientNotice}
   </div>
 </body>
 </html>`;
+}
+
+// ============================================================================
+// Internal: Who is asking
+// ============================================================================
+
+/**
+ * What a person should know before signing in for a client that identifies itself by URL
+ * and has the sign-in returned to their own device — see {@link LocalLoginForm.localRedirect}.
+ */
+export const LOCAL_REDIRECT_WARNING =
+  "This sign-in returns to an application on this device, and it cannot be verified that the application " +
+  "is the one named above. Continue only if you started this sign-in yourself.";
+
+/**
+ * Names the client the person is signing in for: its name, where its identity comes from
+ * (for clients that identify themselves by URL), and where the sign-in returns to.
+ */
+function renderClientNotice(form: LocalLoginForm): string {
+  const name = `<strong>${escapeHtml(form.clientName ?? "an MCP client")}</strong>`;
+  const identity = form.clientIdHost ? ` (identified by <code>${escapeHtml(form.clientIdHost)}</code>)` : "";
+  const warning = form.localRedirect
+    ? `<p class="client-warning" role="note">${escapeHtml(LOCAL_REDIRECT_WARNING)}</p>`
+    : "";
+  return `<p class="client">Signing in to ${name}${identity},
+        which returns to <code>${escapeHtml(form.redirectHost ?? "")}</code></p>${warning}`;
+}
+
+// ============================================================================
+// Internal: Credential forms (one per login method, switched without JavaScript)
+// ============================================================================
+
+/** The hidden fields every form on the page posts back: they identify the pending request. */
+function pendingRequestFields(form: LocalLoginForm): string {
+  return `<input type="hidden" name="redirect_uri"  value="${escapeHtml(form.redirectUri)}">
+        <input type="hidden" name="state"          value="${escapeHtml(form.state)}">
+        <input type="hidden" name="code_challenge" value="${escapeHtml(form.codeChallenge)}">`;
+}
+
+/** One credential form: the pending request's fields plus the two credential inputs. */
+function renderCredentialForm(form: LocalLoginForm, method: LoginMethodDescriptor | undefined, index: number): string {
+  const identifierLabel = method?.identifierLabel ?? "Username";
+  const secretLabel = method?.secretLabel ?? "Password";
+  // Password managers should only offer to fill / save an actual account password.
+  const isPassword = method === undefined || method.id === "password";
+  return `<form method="POST" action="/authorize/local" novalidate>
+        ${pendingRequestFields(form)}
+        ${method ? `<input type="hidden" name="method" value="${escapeHtml(method.id)}">` : ""}
+        <div class="field">
+          <label class="sr-only" for="username-${index}">${escapeHtml(identifierLabel)}</label>
+          <input id="username-${index}" type="text" name="username" class="input"
+                 placeholder="${escapeHtml(identifierLabel)}" autocomplete="${isPassword ? "username" : "off"}"
+                 autocapitalize="off" spellcheck="false" required>
+        </div>
+        <div class="field">
+          <label class="sr-only" for="password-${index}">${escapeHtml(secretLabel)}</label>
+          <input id="password-${index}" type="password" name="password" class="input"
+                 placeholder="${escapeHtml(secretLabel)}" autocomplete="${isPassword ? "current-password" : "off"}"
+                 required>
+        </div>
+        <button type="submit" class="submit-btn">Sign in</button>
+      </form>`;
+}
+
+/**
+ * Renders the credential form(s). A single method is a plain form; several are tabs driven
+ * by radio inputs and sibling selectors, so the page needs no script (the default CSP
+ * forbids inline JavaScript).
+ */
+function renderCredentialForms(form: LocalLoginForm): string {
+  const methods = form.methods ?? [];
+  if (methods.length <= 1) return renderCredentialForm(form, methods[0], 0);
+
+  const activeIndex = Math.max(
+    0,
+    methods.findIndex((method) => method.id === form.activeMethod),
+  );
+  const radios = methods
+    .map(
+      (_, i) =>
+        `<input type="radio" name="login-method" id="login-method-${i}" class="method-radio"${i === activeIndex ? " checked" : ""}>`,
+    )
+    .join("\n");
+  const tabs = methods
+    .map((method, i) => `<label for="login-method-${i}">${escapeHtml(method.displayName)}</label>`)
+    .join("\n");
+  const panels = methods
+    .map((method, i) => `<div class="method-panel method-panel-${i}">${renderCredentialForm(form, method, i)}</div>`)
+    .join("\n");
+
+  return `${radios}
+      <div class="method-tabs">${tabs}</div>
+      ${panels}`;
+}
+
+/** Per-method rules that show the checked tab's panel and highlight its label. */
+function methodTabCss(methodCount: number): string {
+  if (methodCount <= 1) return "";
+  const rules: string[] = [];
+  for (let i = 0; i < methodCount; i++) {
+    rules.push(
+      `#login-method-${i}:checked ~ .method-panel-${i} { display: block; }`,
+      `#login-method-${i}:checked ~ .method-tabs label[for="login-method-${i}"] { color: var(--text); border-bottom-color: var(--accent); }`,
+      `#login-method-${i}:focus-visible ~ .method-tabs label[for="login-method-${i}"] { box-shadow: 0 0 0 3px var(--accent-ring); }`,
+    );
+  }
+  return rules.join("\n    ");
 }
 
 /**
@@ -288,6 +497,9 @@ const BASE_CSS = `
     --error-bg:     #fef2f2;
     --error-border: #fecaca;
     --error-text:   #991b1b;
+    --warn-bg:      #fffbeb;
+    --warn-border:  #fde68a;
+    --warn-text:    #92400e;
     --shadow:       0 4px 20px rgba(0,0,0,0.08), 0 1px 3px rgba(0,0,0,0.06);
   }
   @media (prefers-color-scheme: dark) {
@@ -306,6 +518,9 @@ const BASE_CSS = `
       --error-bg:     #2c1010;
       --error-border: #5a2020;
       --error-text:   #f4a0a0;
+      --warn-bg:      #2a2008;
+      --warn-border:  #5c4a12;
+      --warn-text:    #f2d48a;
       --shadow:       0 4px 20px rgba(0,0,0,0.50), 0 1px 3px rgba(0,0,0,0.30);
     }
   }

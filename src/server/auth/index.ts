@@ -13,14 +13,23 @@ export type { AuthInfo, AuthContext } from "./auth-context.js";
 export { ANONYMOUS_AUTH, createAuthContext } from "./auth-context.js";
 
 // Auth Types
-export type { OAuthServerProvider, TokenVerifier, AuthProvider, AuthenticatedExtra, AuthOptions } from "./types.js";
+export type {
+  OAuthServerProvider,
+  TokenVerifier,
+  AuthProvider,
+  AuthenticatedExtra,
+  AuthOptions,
+  ClientAssertionSupport,
+  DpopSupport,
+  RequestAuthenticator,
+} from "./types.js";
 export { isFullOAuthProvider } from "./types.js";
 
 // Auth Guards
 export { requireAuth, requireScope, requireScopes, hasScope, hasAllScopes, hasAnyScope } from "./guards.js";
 
 // OAuth Provider
-export { createOAuthProvider, authInfoExpiry } from "./oauth/index.js";
+export { createOAuthProvider, LoginDeniedError } from "./oauth/index.js";
 export type {
   OAuthProviderConfig,
   GithubProviderConfig,
@@ -31,18 +40,39 @@ export type {
   OAuthProviderResult,
   OAuthProviderType,
   ProviderContext,
-  MapUserInfo,
-  OnTokenExchanged,
+  UpstreamIdentity,
+  UpstreamLogin,
+  UpstreamLoginConfig,
   UpstreamEndpoints,
   LocalLoginConfig,
+  ClientCredentialsConfig,
+  ClientCredentialsRequest,
+  RegisteredClient,
+  RevalidatePrincipal,
+  AuthorizationServerOptions,
+  ClientMetadataPolicy,
+  PublicJwk,
+  DpopVerifier,
+  DpopVerifierOptions,
+  DpopProofContext,
+  SenderConstrainedAuthInfo,
+} from "./oauth/index.js";
+
+// Client keys (private_key_jwt) and DPoP for resource servers with their own token verifier
+export {
+  parsePublicKeys,
+  createDpopVerifier,
+  boundKeyOf,
+  InvalidDpopProofError,
+  UseDpopNonceError,
 } from "./oauth/index.js";
 
 // Login page rendering (custom branding via LoginPageRenderer)
-export type { LoginPageRenderer, SelectableProvider, LocalLoginForm } from "./login.js";
+export type { LoginPageRenderer, SelectableProvider, LocalLoginForm, LoginMethodDescriptor } from "./login.js";
 
 // OAuth Discovery
 export { fetchOidcDiscovery, getOidcDiscovery, clearOidcDiscoveryCache } from "./oauth/index.js";
-export type { OidcDiscoveryDocument } from "./oauth/index.js";
+export type { OidcDiscoveryDocument, OidcDiscoveryOptions } from "./oauth/index.js";
 
 // Browser-based OAuth/OIDC login (interactive, for stdio-mode servers)
 export { createBrowserOAuthLogin, deriveServerBaseUrl } from "./browser-login.js";

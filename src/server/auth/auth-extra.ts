@@ -14,8 +14,8 @@
  * interface SessionCreds { provider: string; serviceJwt?: string }
  * const creds = defineAuthExtra<SessionCreds>((e) => typeof e["provider"] === "string");
  *
- * // when producing auth (e.g. inside mapUserInfo):
- * return { token, clientId, scopes, extra: creds.write({ provider: "google", serviceJwt }) };
+ * // when producing auth (e.g. inside upstreamLogin.resolve or a localLogin verify):
+ * return { token: "", clientId, scopes, extra: creds.write({ provider: "google", serviceJwt }) };
  *
  * // when consuming auth (tool handler, both transports):
  * const c = creds.read(ctx.auth);   // SessionCreds | undefined
@@ -31,7 +31,7 @@ export interface HasAuthExtra {
 
 /** A typed read/write codec for a specific `auth.extra` shape. */
 export interface AuthExtraBinding<T extends object> {
-  /** Builds an `extra` bag from a typed value (use in `mapUserInfo` / `createAuthContext`). */
+  /** Builds an `extra` bag from a typed value (use where a principal is resolved, or in `createAuthContext`). */
   write(value: T): Record<string, unknown>;
   /** Reads the typed value from any auth-like carrier; `undefined` when absent or failing the guard. */
   read(source: HasAuthExtra | undefined): T | undefined;

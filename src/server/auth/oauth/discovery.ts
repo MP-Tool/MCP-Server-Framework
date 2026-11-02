@@ -516,30 +516,3 @@ export async function resolveOidcProvider(issuer: string, ttlMs?: number): Promi
   resolvedByDocument.set(discovery, resolved);
   return resolved;
 }
-
-/**
- * Resolves OIDC endpoints for an issuer via the discovery document.
- *
- * Convenience wrapper over {@link getOidcDiscovery} that extracts the endpoint
- * URLs into a flat object. Used internally within `oauth/` to avoid repeating
- * the same field extraction in multiple places.
- *
- * Not exported from the package barrel — internal use only.
- */
-export async function resolveOidcEndpoints(
-  issuer: string,
-  ttlMs?: number,
-): Promise<{
-  readonly authorizationUrl: string;
-  readonly tokenUrl: string;
-  readonly userinfoUrl: string | undefined;
-  readonly revocationUrl: string | undefined;
-}> {
-  const discovery = await getOidcDiscovery(issuer, ttlMs);
-  return {
-    authorizationUrl: discovery.authorization_endpoint,
-    tokenUrl: discovery.token_endpoint,
-    userinfoUrl: discovery.userinfo_endpoint,
-    revocationUrl: discovery.revocation_endpoint,
-  };
-}

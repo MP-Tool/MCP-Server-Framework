@@ -75,7 +75,15 @@ export { isHttpTransport } from "./server/index.js";
 export { isStaticResource, isResourceTemplate } from "./mcp/types/index.js";
 
 // Auth provider factory
-export { createOAuthProvider, authInfoExpiry } from "./server/auth/index.js";
+export { createOAuthProvider, LoginDeniedError } from "./server/auth/index.js";
+// Client keys (private_key_jwt) and DPoP for resource servers with their own token verifier
+export {
+  parsePublicKeys,
+  createDpopVerifier,
+  boundKeyOf,
+  InvalidDpopProofError,
+  UseDpopNonceError,
+} from "./server/auth/index.js";
 export { fetchOidcDiscovery, getOidcDiscovery, clearOidcDiscoveryCache } from "./server/auth/index.js";
 
 // Browser-based OAuth/OIDC login (interactive, for stdio-mode servers)
@@ -117,7 +125,12 @@ export { requireAuth, requireScope, requireScopes, hasScope, hasAllScopes, hasAn
 
 // Auth middleware
 export { createAuthMiddleware, extractBearerToken } from "./server/middleware/index.js";
-export type { AuthMiddlewareOptions, AuthTokenSource, AuthEnforcement } from "./server/middleware/index.js";
+export type {
+  AuthMiddlewareOptions,
+  AuthTokenSource,
+  AuthEnforcement,
+  DpopResourceOptions,
+} from "./server/middleware/index.js";
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // TYPES
@@ -141,14 +154,31 @@ export type {
   OAuthProviderResult,
   OAuthProviderType,
   ProviderContext,
-  MapUserInfo,
-  OnTokenExchanged,
+  UpstreamIdentity,
+  UpstreamLogin,
+  UpstreamLoginConfig,
   UpstreamEndpoints,
   LocalLoginConfig,
+  ClientCredentialsConfig,
+  ClientCredentialsRequest,
+  RegisteredClient,
+  RevalidatePrincipal,
+  AuthorizationServerOptions,
+  ClientMetadataPolicy,
+  ClientAssertionSupport,
+  DpopSupport,
+  PublicJwk,
+  DpopVerifier,
+  DpopVerifierOptions,
+  DpopProofContext,
+  SenderConstrainedAuthInfo,
+  RequestAuthenticator,
   OidcDiscoveryDocument,
+  OidcDiscoveryOptions,
   LoginPageRenderer,
   SelectableProvider,
   LocalLoginForm,
+  LoginMethodDescriptor,
 } from "./server/auth/index.js";
 
 // --- Server creation ---

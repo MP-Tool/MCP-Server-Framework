@@ -17,6 +17,16 @@ here when you upgrade from 1.2.
   `Output validation error`. Such a handler now returns `structured()` or `error()`, in the schema's shape.
   Consumers with a text-only branch no longer compile: that branch never worked. New types:
   `StructuredToolResult`, `ToolErrorResult`, `ToolResultFor`.
+- **Signing in through a provider issues this server's own tokens**: clients used to receive the provider's tokens, and the
+  server accepted anything its UserInfo endpoint honoured, which the MCP authorization specification forbids.
+  - `mapUserInfo`, `onTokenExchanged`, `authInfoExpiry`, `tokenTtlMs`, `refreshTokenSupport` and
+    `UpstreamEndpoints.revocationUrl` are gone. Use `upstreamLogin: { resolve, revalidate }`; `resolve({ provider, claims, idToken })`
+    returns the principal. Without it the principal is `<provider>:<subject>`. Lifetimes: `accessTokenTtlMs`.
+  - An `oauth2` provider needs `upstreamLogin` and a `userinfoUrl`.
+  - `resolveOidcEndpoints` is now `resolveOidcProvider`; a discovery document needs `issuer` and `jwks_uri`.
+- **The login page is always shown**, also for one provider: it names the client, and continuing is the person's consent.
+  A custom `LoginPageRenderer` must render provider buttons as forms posting to `/authorize/upstream`; `?provider=` links
+  are gone because they skipped the page. `localForm` is now always passed, with empty `methods` when only providers exist.
 
 ### Added
 
@@ -37,6 +47,8 @@ here when you upgrade from 1.2.
 - **Header credentials**: `AuthOptions.requestAuthenticators` lets a server accept credentials such as an API key in a
   header of its own, with failed attempts counted against a per-client budget.
 - The auth middleware verifies DPoP proofs, so a token bound to a key is useless without that key.
+- **Local logins**: several methods on one page, rotating refresh tokens, and requested scopes and resource indicators are
+  honoured. Providers are contacted on demand, so a provider that is down neither delays nor breaks the start.
 
 ### Security
 
@@ -107,6 +119,11 @@ here when you upgrade from 1.2.
   like an unknown session and logged as a security event.
 - **OIDC discovery is stricter**: the document must name its `issuer`, and it must match the configured one. A discovery
   document that names another issuer, or a plain-HTTP issuer outside loopback, is now refused at start.
+- **Upstream tokens are never accepted or passed on**, see Breaking. Provider sign-ins use PKCE and a `nonce`, validate the
+  ID token against the provider's keys, and are tied to the browser that started them by a cookie.
+- **Authorization is bound tighter**: codes only work for their client, request and resource; `/authorize/local` only accepts
+  a form that matches a pending request; a refresh for another resource is refused; revocation checks the client; sign-in
+  pages are never cached; failed logins are audited.
 
 ### Fixed
 
