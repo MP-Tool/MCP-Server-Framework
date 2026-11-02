@@ -23,5 +23,5 @@ export { createSseRouter, isSseEnabled, getSseSessionCount } from "./sse-router.
 
 // ===== OAuth Router =====
 
-export { createOAuthRouter } from "./oauth-router.js";
+export { createOAuthRouter, protectedResourceMetadataUrl } from "./oauth-router.js";
 export type { OAuthRouterOptions } from "./oauth-router.js";

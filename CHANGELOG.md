@@ -167,6 +167,9 @@ here when you upgrade from 1.2.
 - **IPv6 loopback is recognised**: `new URL("http://[::1]:3000").hostname` is `[::1]`, so the `=== "::1"` comparisons never
   matched, and client redirects, OIDC discovery and the CORS credential warning treated it as a remote host. All use
   `isLocalHost` now.
+- **The OAuth endpoints follow the specifications more closely**: HTTP Basic client authentication works for every grant
+  and is announced, every 401 carries a challenge, authorization responses carry `iss` (RFC 9207), and Protected Resource
+  Metadata names the endpoint that was asked for. With auth on, a public plain-HTTP issuer is flagged at start.
 
 ### Changed
 

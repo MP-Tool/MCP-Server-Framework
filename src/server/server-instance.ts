@@ -30,6 +30,7 @@ import { initializeTelemetry, shutdownTelemetry } from "../telemetry/index.js";
 import { DEFAULT_SHUTDOWN_CONFIG } from "./lifecycle.js";
 import type { McpSessionFactory } from "./session/session-factory.js";
 import { getFrameworkConfig } from "../config/index.js";
+import { isLocalHost } from "../utils/string-helpers.js";
 import { applyConfigOverrides, setConfigLogger } from "../config/config-cache.js";
 import { flushStartupMessages } from "../config/startup-messages.js";
 import { isFullOAuthProvider } from "./auth/types.js";
@@ -73,6 +74,9 @@ const RuntimeLogMessages = {
   PARTIAL_CLEANUP: "Cleaning up partially initialized resources after start failure",
   // Auth
   AUTH_OAUTH_ENABLED: "OAuth authentication enabled (issuer: %s)",
+  AUTH_ISSUER_NOT_REACHABLE:
+    "OAuth metadata announces %s, but the server listens on %s. Clients on other machines cannot reach the " +
+    "sign-in endpoints — set MCP_BASE_URL to the address they use.",
   AUTH_BEARER_ENABLED: "Bearer token authentication enabled (custom verifier)",
   AUTH_STDIO_WARNING: "Auth configuration ignored in stdio mode — stdio does not support authentication",
   AUTH_NO_TRUST_PROXY:
@@ -718,14 +722,27 @@ export class McpServerInstance implements ServerInstance {
       return;
     }
 
+    const config = getFrameworkConfig();
+
     if (isFullOAuthProvider(auth.provider)) {
       logger.info(RuntimeLogMessages.AUTH_OAUTH_ENABLED, auth.issuerUrl?.toString() ?? "not set");
+      // A loopback issuer on a server that accepts remote connections, with no public URL
+      // configured, means the issuer was merely derived from the bind address: every endpoint
+      // in the metadata points at the client's own machine. A loopback MCP_BASE_URL that was
+      // set on purpose is fine — a container binds 0.0.0.0 and is published to localhost.
+      if (
+        config.MCP_BASE_URL === undefined &&
+        auth.issuerUrl &&
+        isLocalHost(auth.issuerUrl.hostname) &&
+        !isLocalHost(config.MCP_BIND_HOST)
+      ) {
+        logger.warn(RuntimeLogMessages.AUTH_ISSUER_NOT_REACHABLE, auth.issuerUrl.origin, config.MCP_BIND_HOST);
+      }
     } else {
       logger.info(RuntimeLogMessages.AUTH_BEARER_ENABLED);
     }
 
     // Warn about missing trust proxy when auth is enabled
-    const config = getFrameworkConfig();
     if (!config.MCP_TRUST_PROXY) {
       logger.warn(RuntimeLogMessages.AUTH_NO_TRUST_PROXY);
     }

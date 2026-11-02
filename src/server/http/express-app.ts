@@ -27,6 +27,7 @@
 
 import express from "express";
 import helmet from "helmet";
+import { isLocalHost } from "../../utils/string-helpers.js";
 import cors from "cors";
 import { logger as baseLogger } from "../../logger/index.js";
 
@@ -46,10 +47,17 @@ import {
 // Auth
 import type { AuthOptions, OAuthServerProvider } from "../auth/types.js";
 import { isFullOAuthProvider } from "../auth/types.js";
-import { parseClientRedirectUri } from "../auth/oauth/http.js";
+import { OAUTH_ISSUER_LOCAL, parseClientRedirectUri } from "../auth/oauth/http.js";
+import { isClientIdentifierUrl } from "../auth/oauth/client-metadata.js";
+import { DPOP_NONCE_HEADER } from "../auth/oauth/dpop.js";
 
 // Routes
-import { createHealthRouter, createMetricsRouter, createOAuthRouter } from "../routes/index.js";
+import {
+  createHealthRouter,
+  createMetricsRouter,
+  createOAuthRouter,
+  protectedResourceMetadataUrl,
+} from "../routes/index.js";
 import { createStreamableHttpRouter } from "../routes/streamable-http-router.js";
 import { createSseRouter, isSseEnabled, getSseSessionCount } from "../routes/sse-router.js";
 import { SseRequestHandler } from "../transport/sse/handler.js";
@@ -59,7 +67,6 @@ import {
   MCP_HEADERS,
   SESSION_ID_QUERY_PARAMS,
 } from "../transport/constants.js";
-import { isLocalHost } from "../../utils/string-helpers.js";
 import type { SessionFactory } from "../transport/types.js";
 import type { StreamableHttpTransportOptions } from "../transport/streamable-http/index.js";
 import type { ReadinessConfig } from "../server-options.js";
@@ -335,8 +342,9 @@ function setupSecurityMiddleware(app: express.Application, options?: ExpressAppO
         credentials: options.corsCredentials ?? false,
         // Let browser MCP clients read the session ID the SDK returns on initialize —
         // without this it is hidden by the CORS response-header allowlist, so a cross-origin
-        // browser client cannot establish a stateful session.
-        exposedHeaders: [MCP_HEADERS.SESSION_ID],
+        // browser client cannot establish a stateful session. The same goes for the challenge
+        // of a 401 (RFC 9728 discovery starts from it) and the nonce for the next DPoP proof.
+        exposedHeaders: [MCP_HEADERS.SESSION_ID, "WWW-Authenticate", DPOP_NONCE_HEADER],
       }),
     );
   }
@@ -344,6 +352,12 @@ function setupSecurityMiddleware(app: express.Application, options?: ExpressAppO
   app.use(rejectEncodedRequestBodies);
   app.use(express.json({ limit: options?.bodyLimit ?? "1mb" }));
 }
+
+/**
+ * The endpoints clients connect to — each is announced as an OAuth protected resource of its
+ * own (RFC 9728): the Streamable HTTP endpoint and the legacy SSE endpoint.
+ */
+const PROTECTED_RESOURCE_PATHS: readonly string[] = [TRANSPORT_ROUTES.MCP, TRANSPORT_ROUTES.SSE];
 
 /**
  * Creates middleware that auto-registers unknown OAuth clients at /authorize.
@@ -358,12 +372,19 @@ function setupSecurityMiddleware(app: express.Application, options?: ExpressAppO
  * - This is safe because /register already allows open registration — this middleware
  *   does the same thing lazily. The SDK authorize handler then finds the client and
  *   proceeds normally.
+ * - A client that identifies itself by URL is not registered this way while the server
+ *   accepts metadata documents (`metadataDocuments`): it is what its document says, or
+ *   nothing. With documents switched off, a URL is an identifier like any other — which is
+ *   also what keeps a client working that remembered its URL from before the switch.
  */
 /** Maximum redirect_uris stored per client — prevents unbounded accumulation (CWE-770). */
 const MAX_REDIRECT_URIS_PER_CLIENT = 20;
 
-function createClientAutoRegistration(provider: OAuthServerProvider): express.RequestHandler {
-  return async (req, _res, next) => {
+function createClientAutoRegistration(
+  provider: OAuthServerProvider,
+  metadataDocuments: boolean,
+): express.RequestHandler {
+  return async (req, res, next) => {
     try {
       // typeof narrowing instead of a cast — Express yields an array for
       // repeated query params (?client_id=a&client_id=b), which a plain
@@ -373,6 +394,27 @@ function createClientAutoRegistration(provider: OAuthServerProvider): express.Re
 
       if (!clientId || !redirectUri || !provider.clientsStore.registerClient) {
         next();
+        return;
+      }
+
+      // Where metadata documents are accepted, a URL as client_id says "my metadata is
+      // published there". Whether such a client exists is for that document to say — it is
+      // never registered on a request's say-so. When the document cannot be had, the person
+      // in front of the browser is told so in words (the SDK would answer with a JSON error).
+      if (metadataDocuments && isClientIdentifierUrl(clientId)) {
+        if (await provider.clientsStore.getClient(clientId)) {
+          next();
+          return;
+        }
+        res.setHeader("Cache-Control", "no-store");
+        res
+          .status(400)
+          .type("text/plain")
+          .send(
+            "This application identifies itself by its web address, but this server could not confirm it " +
+              "there. Try again in a moment. If it keeps happening, the operator of this server finds the " +
+              "reason in the server's log.",
+          );
         return;
       }
 
@@ -452,17 +494,30 @@ function setupMcpRoutes(
     }
     const useCustomHeader = headerName !== undefined && headerName !== "" && !isFullOAuthProvider(provider);
     // Resource Metadata URL (RFC 9728) is always auto-derived from the issuer origin for full
-    // OAuth providers (the issuer comes from the public base URL, MCP_BASE_URL); N/A for custom headers.
-    const resourceMetadataUrl =
-      !useCustomHeader && isFullOAuthProvider(provider) && options.auth.issuerUrl
-        ? `${options.auth.issuerUrl.origin}/.well-known/oauth-protected-resource`
-        : undefined;
+    // OAuth providers (the issuer comes from the public base URL, MCP_BASE_URL); N/A for custom
+    // headers. Each protected endpoint is announced as a resource of its own — the metadata a
+    // client is pointed to must name the URL it asked for — and the routes below an endpoint
+    // (its message route) belong to that endpoint.
+    const issuerUrl = !useCustomHeader && isFullOAuthProvider(provider) ? options.auth.issuerUrl : undefined;
+    const metadataUrls = issuerUrl
+      ? PROTECTED_RESOURCE_PATHS.map((path) => [path, protectedResourceMetadataUrl(issuerUrl, path)] as const)
+      : [];
+    const originMetadataUrl = issuerUrl && protectedResourceMetadataUrl(issuerUrl);
+    const resourceMetadataUrl = (req: express.Request): string | undefined =>
+      metadataUrls.find(([path]) => req.baseUrl === path || req.baseUrl.startsWith(`${path}/`))?.[1] ??
+      originMetadataUrl;
     sharedAuthMiddleware = createAuthMiddleware({
       provider,
       ...(useCustomHeader && headerName ? { tokenSource: { header: headerName } } : {}),
       requiredScopes,
       resourceMetadataUrl,
       onAuthenticated,
+      requestAuthenticators: options.auth.requestAuthenticators,
+      // DPoP proofs are made for the URL clients address — which only the public base URL tells.
+      ...(options.auth.dpop &&
+        options.auth.issuerUrl && {
+          dpop: { verifier: options.auth.dpop.verifier, publicOrigin: options.auth.issuerUrl.origin },
+        }),
     });
   }
 
@@ -568,26 +623,50 @@ export function createExpressApp(
       // options is narrowed to defined by the enclosing `if (options?.auth && …)`.
       trustProxyConfigured: options.trustProxy !== undefined,
     });
-    const oauthRoutes = ["/authorize", "/token", "/register", "/callback", "/authorize/local"];
+    const oauthRoutes = ["/authorize", "/token", "/register", "/revoke", "/callback"];
     app.use(oauthRoutes, dnsRebindingProtection); // DNS Rebinding Protection on all auth endpoints
     app.use(oauthRoutes, authRateLimiter);
 
+    // The issuer identifier this server announces, made known to the handlers that have to
+    // name it or recognise it: the ones that send the user agent back to the client put it
+    // into the authorization response (RFC 9207), the token and revocation endpoints expect
+    // it as the audience of a client assertion and as the origin a DPoP proof is made for.
+    // They take it from here, so it is always the very identifier the metadata announces.
+    const issuer = options.auth.issuerUrl.href;
+    app.use(["/callback", "/authorize/local", "/token", "/revoke"], (_req, res, next) => {
+      res.locals[OAUTH_ISSUER_LOCAL] = issuer;
+      next();
+    });
+
     // Auto-register unknown clients at /authorize (before SDK router handles it).
     // Handles clients with cached credentials that skip /register.
-    app.get("/authorize", createClientAutoRegistration(options.auth.provider));
+    app.get(
+      "/authorize",
+      createClientAutoRegistration(options.auth.provider, options.auth.clientIdMetadataDocuments === true),
+    );
 
     app.use(
       createOAuthRouter({
         provider: options.auth.provider,
         issuerUrl: options.auth.issuerUrl,
-        scopesSupported: options.auth.requiredScopes,
+        scopesSupported: options.auth.scopesSupported ?? options.auth.requiredScopes,
+        clientCredentialsHandler: options.auth.clientCredentialsHandler,
+        clientCredentialsRevocationHandler: options.auth.clientCredentialsRevocationHandler,
+        clientAssertion: options.auth.clientAssertion,
+        clientIdMetadataDocuments: options.auth.clientIdMetadataDocuments,
+        dpop: options.auth.dpop,
+        resourcePaths: PROTECTED_RESOURCE_PATHS,
       }),
     );
 
-    // Optional callback handler for server-side OAuth callbacks
-    // (e.g., GitHub redirects back to MCP server, not directly to client)
+    // Where upstream providers send the person back to after signing in there.
     if (options.auth.callbackHandler) {
       app.get("/callback", options.auth.callbackHandler);
+    }
+
+    // Starts a sign-in at the provider picked on the login page (a form POST from that page).
+    if (options.auth.upstreamLoginHandler) {
+      app.post("/authorize/upstream", express.urlencoded({ extended: false }), options.auth.upstreamLoginHandler);
     }
 
     // Optional local username/password login (unified login page → isolated session).
