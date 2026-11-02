@@ -106,8 +106,8 @@ export type {
 } from "./server/auth/index.js";
 
 // Declarative OAuth config resolution (generic [auth] section → provider configs)
-export { resolveAuthConfig, toOAuthProviderConfigs } from "./server/auth/index.js";
-export type { ResolvedAuthConfig, AuthProviderInput } from "./server/auth/index.js";
+export { resolveAuthConfig, toOAuthProviderConfigs, toRegisteredClients } from "./server/auth/index.js";
+export type { ResolvedAuthConfig, AuthProviderInput, AuthClientInput } from "./server/auth/index.js";
 
 // Audit log (parallel JSON-Lines security/activity trail)
 export { logAuditEvent } from "./logger/audit/index.js";

@@ -49,6 +49,8 @@ here when you upgrade from 1.2.
 - The auth middleware verifies DPoP proofs, so a token bound to a key is useless without that key.
 - **Local logins**: several methods on one page, rotating refresh tokens, and requested scopes and resource indicators are
   honoured. Providers are contacted on demand, so a provider that is down neither delays nor breaks the start.
+- `resolveAuthConfig` reads pre-registered clients, token lifetimes, client metadata and DPoP switches and one OIDC provider
+  from the environment (`MCP_AUTH_OIDC_*`) or `[auth]`.
 
 ### Security
 

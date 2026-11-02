@@ -92,5 +92,5 @@ export { authIdentityKey } from "../../utils/auth-identity.js";
 export type { AuthIdentitySource } from "../../utils/auth-identity.js";
 
 // Declarative OAuth config resolution (generic [auth] section → provider configs)
-export { resolveAuthConfig, toOAuthProviderConfigs } from "./auth-config.js";
-export type { ResolvedAuthConfig, AuthProviderInput } from "./auth-config.js";
+export { resolveAuthConfig, toOAuthProviderConfigs, toRegisteredClients } from "./auth-config.js";
+export type { ResolvedAuthConfig, AuthProviderInput, AuthClientInput } from "./auth-config.js";
