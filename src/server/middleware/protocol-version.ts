@@ -8,9 +8,10 @@
 import type { Request, Response, NextFunction } from "express";
 import { truncateForLog } from "./logging.js";
 import { logger as baseLogger } from "../../logger/index.js";
-import { HttpStatus, createJsonRpcError, JsonRpcErrorCode } from "../../errors/index.js";
+import { HttpStatus, JsonRpcErrorCode } from "../../errors/index.js";
 import { MCP_HEADERS } from "../transport/index.js";
 import { SUPPORTED_PROTOCOL_VERSIONS, isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
+import { sendJsonRpcError } from "../transport/json-rpc-response.js";
 
 const logger = baseLogger.child({ component: "ProtocolVersion" });
 
@@ -57,14 +58,12 @@ export function validateProtocolVersion(req: Request, res: Response, next: NextF
   // SUPPORTED_PROTOCOL_VERSIONS is imported from the MCP SDK — always in sync with the SDK version
   if (!SUPPORTED_PROTOCOL_VERSIONS.includes(protocolVersion)) {
     logger.warn(LogMessages.PROTOCOL_VERSION_UNSUPPORTED, truncateForLog(protocolVersion));
-    res
-      .status(HttpStatus.BAD_REQUEST)
-      .json(
-        createJsonRpcError(
-          JsonRpcErrorCode.INVALID_REQUEST,
-          `Unsupported MCP-Protocol-Version: ${truncateForLog(protocolVersion)}. Supported versions: ${SUPPORTED_PROTOCOL_VERSIONS.join(", ")}`,
-        ),
-      );
+    sendJsonRpcError(
+      res,
+      HttpStatus.BAD_REQUEST,
+      JsonRpcErrorCode.INVALID_REQUEST,
+      `Unsupported MCP-Protocol-Version: ${truncateForLog(protocolVersion)}. Supported versions: ${SUPPORTED_PROTOCOL_VERSIONS.join(", ")}`,
+    );
     return;
   }
 

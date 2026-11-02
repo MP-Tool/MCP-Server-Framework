@@ -24,8 +24,9 @@ import { logger as baseLogger } from "../../../logger/index.js";
 import { TRANSPORT_LOG_COMPONENTS, MCP_HEADERS, SESSION_ID_QUERY_PARAMS } from "../constants.js";
 import { startSseKeepalive } from "../sse-keepalive.js";
 import type { TransportRequestHandler } from "./transport.js";
-import { sendError, shortId } from "./transport.js";
+
 import { errorMessage } from "../../../utils/error-helpers.js";
+import { sendJsonRpcError, shortId } from "../json-rpc-response.js";
 
 const logger = baseLogger.child({
   component: TRANSPORT_LOG_COMPONENTS.STREAMABLE_HTTP,
@@ -82,7 +83,12 @@ export class StatefulHandler implements TransportRequestHandler {
     // No session + non-init request → error
     if (!sessionId) {
       logger.warn(LogMessages.POST_NO_SESSION);
-      sendError(res, HttpStatus.BAD_REQUEST, JsonRpcErrorCode.SERVER_ERROR, TransportErrorMessage.SESSION_ID_REQUIRED);
+      sendJsonRpcError(
+        res,
+        HttpStatus.BAD_REQUEST,
+        JsonRpcErrorCode.SERVER_ERROR,
+        TransportErrorMessage.SESSION_ID_REQUIRED,
+      );
       return;
     }
 
@@ -106,7 +112,7 @@ export class StatefulHandler implements TransportRequestHandler {
     const sessionId = this.resolveSessionId(req);
 
     if (!sessionId) {
-      sendError(
+      sendJsonRpcError(
         res,
         HttpStatus.BAD_REQUEST,
         JsonRpcErrorCode.SERVER_ERROR,
@@ -141,7 +147,7 @@ export class StatefulHandler implements TransportRequestHandler {
       }
     } catch (error) {
       logger.error(LogMessages.GET_ERROR, sessionId, error);
-      sendError(
+      sendJsonRpcError(
         res,
         HttpStatus.INTERNAL_SERVER_ERROR,
         JsonRpcErrorCode.INTERNAL_ERROR,
@@ -155,7 +161,12 @@ export class StatefulHandler implements TransportRequestHandler {
     const sessionId = this.getSessionId(req);
 
     if (!sessionId) {
-      sendError(res, HttpStatus.BAD_REQUEST, JsonRpcErrorCode.SERVER_ERROR, TransportErrorMessage.SESSION_ID_REQUIRED);
+      sendJsonRpcError(
+        res,
+        HttpStatus.BAD_REQUEST,
+        JsonRpcErrorCode.SERVER_ERROR,
+        TransportErrorMessage.SESSION_ID_REQUIRED,
+      );
       return;
     }
 
@@ -170,7 +181,7 @@ export class StatefulHandler implements TransportRequestHandler {
       await transport.handleRequest(req, res);
     } catch (error) {
       logger.error(LogMessages.DELETE_ERROR, sessionId, error);
-      sendError(
+      sendJsonRpcError(
         res,
         HttpStatus.INTERNAL_SERVER_ERROR,
         JsonRpcErrorCode.INTERNAL_ERROR,
@@ -192,7 +203,7 @@ export class StatefulHandler implements TransportRequestHandler {
     const { activeCount, maxSessions } = this.sessionManager.stats;
     if (activeCount + this.pendingCreations >= maxSessions) {
       logger.warn(LogMessages.SESSION_CAPACITY_REACHED, "pre-check");
-      sendError(
+      sendJsonRpcError(
         res,
         HttpStatus.SERVICE_UNAVAILABLE,
         JsonRpcErrorCode.SERVER_ERROR,
@@ -206,7 +217,7 @@ export class StatefulHandler implements TransportRequestHandler {
     // in the onsessioninitialized callback, leaving the client with a stale session ID.
     if (!this.sessionManager.hasCapacityForTransport("http")) {
       logger.warn(LogMessages.SESSION_CAPACITY_REACHED, "pre-check (per-transport)");
-      sendError(
+      sendJsonRpcError(
         res,
         HttpStatus.SERVICE_UNAVAILABLE,
         JsonRpcErrorCode.SERVER_ERROR,

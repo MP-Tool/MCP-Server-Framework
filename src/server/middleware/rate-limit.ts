@@ -7,11 +7,12 @@
 
 import rateLimit, { type RateLimitRequestHandler } from "express-rate-limit";
 import type { Request, Response, NextFunction } from "express";
-import { TransportErrorMessage, createJsonRpcError, HttpStatus, JsonRpcErrorCode } from "../../errors/index.js";
+import { TransportErrorMessage, HttpStatus, JsonRpcErrorCode } from "../../errors/index.js";
 import { getFrameworkConfig } from "../../config/index.js";
 import { registerCacheReset } from "../../config/config-cache.js";
 import { logger as baseLogger } from "../../logger/index.js";
 import { formatDuration } from "../../utils/string-helpers.js";
+import { sendJsonRpcError } from "../transport/json-rpc-response.js";
 
 // ============================================================================
 // Logger
@@ -101,9 +102,12 @@ export function createRateLimiter(options?: RateLimiterOptions): RateLimitReques
     legacyHeaders: false, // Disable the `X-RateLimit-*` headers
     handler: (req, res) => {
       logger.warn(LogMessages.EXCEEDED, req.ip ?? "unknown");
-      res
-        .status(HttpStatus.TOO_MANY_REQUESTS)
-        .json(createJsonRpcError(JsonRpcErrorCode.SERVER_ERROR, TransportErrorMessage.RATE_LIMIT_EXCEEDED));
+      sendJsonRpcError(
+        res,
+        HttpStatus.TOO_MANY_REQUESTS,
+        JsonRpcErrorCode.SERVER_ERROR,
+        TransportErrorMessage.RATE_LIMIT_EXCEEDED,
+      );
     },
   });
 
@@ -117,9 +121,12 @@ export function createRateLimiter(options?: RateLimiterOptions): RateLimitReques
     const guardedLimiter = ((req: Request, res: Response, next: NextFunction) => {
       if (req.headers["x-forwarded-for"]) {
         logger.warn(LogMessages.PROXY_REJECTED, req.ip ?? "unknown");
-        res
-          .status(HttpStatus.BAD_GATEWAY)
-          .json(createJsonRpcError(JsonRpcErrorCode.SERVER_ERROR, TransportErrorMessage.PROXY_NOT_CONFIGURED));
+        sendJsonRpcError(
+          res,
+          HttpStatus.BAD_GATEWAY,
+          JsonRpcErrorCode.SERVER_ERROR,
+          TransportErrorMessage.PROXY_NOT_CONFIGURED,
+        );
         return;
       }
       limiter(req, res, next);

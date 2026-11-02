@@ -25,7 +25,8 @@ import {
 } from "../transport/streamable-http/transport.js";
 import type { SessionManager } from "../session/index.js";
 import type { SessionFactory } from "../transport/types.js";
-import { createJsonRpcError, JsonRpcErrorCode, HttpStatus } from "../../errors/index.js";
+import { JsonRpcErrorCode, HttpStatus } from "../../errors/index.js";
+import { sendJsonRpcError } from "../transport/json-rpc-response.js";
 
 // ============================================================================
 // Router Factory
@@ -66,9 +67,7 @@ export function createStreamableHttpRouter(
 
   // Reject unsupported methods
   router.all("/", (_req: Request, res: Response) => {
-    res
-      .status(HttpStatus.METHOD_NOT_ALLOWED)
-      .json(createJsonRpcError(JsonRpcErrorCode.METHOD_NOT_FOUND, "Method not allowed"));
+    sendJsonRpcError(res, HttpStatus.METHOD_NOT_ALLOWED, JsonRpcErrorCode.METHOD_NOT_FOUND, "Method not allowed");
   });
 
   return router;

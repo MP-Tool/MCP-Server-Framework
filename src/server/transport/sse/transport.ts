@@ -22,17 +22,12 @@ import { JSONRPCMessageSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { JSONRPCMessage, MessageExtraInfo } from "@modelcontextprotocol/sdk/types.js";
 import type { Response, Request } from "express";
 import { randomUUID } from "node:crypto";
-import {
-  createJsonRpcError,
-  HttpStatus,
-  JsonRpcErrorCode,
-  TransportError,
-  TransportErrorMessage,
-} from "../../../errors/index.js";
+import { HttpStatus, JsonRpcErrorCode, TransportError, TransportErrorMessage } from "../../../errors/index.js";
 import { logger as baseLogger } from "../../../logger/index.js";
-import { TRANSPORT_LOG_COMPONENTS, SSE_EVENTS, SESSION_ID_DISPLAY_LENGTH } from "../constants.js";
+import { TRANSPORT_LOG_COMPONENTS, SSE_EVENTS } from "../constants.js";
 import { startSseKeepalive } from "../sse-keepalive.js";
 import { toError } from "../../../utils/error-helpers.js";
+import { sendJsonRpcError, shortId } from "../json-rpc-response.js";
 
 /**
  * Response object that may have a flush method added by middleware.
@@ -172,8 +167,13 @@ export class SseTransport implements Transport {
    */
   async handlePostMessage(req: Request, res: Response, rawBody: unknown): Promise<void> {
     if (this._closed) {
-      logger.warn(LogMessages.MESSAGE_REJECTED_CLOSED, this._sessionId.substring(0, SESSION_ID_DISPLAY_LENGTH));
-      res.status(HttpStatus.BAD_REQUEST).json({ error: TransportErrorMessage.TRANSPORT_CLOSED });
+      logger.warn(LogMessages.MESSAGE_REJECTED_CLOSED, shortId(this._sessionId));
+      sendJsonRpcError(
+        res,
+        HttpStatus.BAD_REQUEST,
+        JsonRpcErrorCode.INVALID_REQUEST,
+        TransportErrorMessage.TRANSPORT_CLOSED,
+      );
       return;
     }
 
@@ -181,10 +181,13 @@ export class SseTransport implements Transport {
     // else at error level, body included. The rejection does not echo the body either.
     const parsed = JSONRPCMessageSchema.safeParse(rawBody);
     if (!parsed.success) {
-      logger.warn(LogMessages.MESSAGE_INVALID, this._sessionId.substring(0, SESSION_ID_DISPLAY_LENGTH));
-      res
-        .status(HttpStatus.BAD_REQUEST)
-        .json(createJsonRpcError(JsonRpcErrorCode.INVALID_REQUEST, TransportErrorMessage.INVALID_JSON_RPC_MESSAGE));
+      logger.warn(LogMessages.MESSAGE_INVALID, shortId(this._sessionId));
+      sendJsonRpcError(
+        res,
+        HttpStatus.BAD_REQUEST,
+        JsonRpcErrorCode.INVALID_REQUEST,
+        TransportErrorMessage.INVALID_JSON_RPC_MESSAGE,
+      );
       return;
     }
     const body: JSONRPCMessage = parsed.data;
@@ -207,13 +210,14 @@ export class SseTransport implements Transport {
       }
     } catch (error) {
       const err = toError(error);
-      logger.error(
-        LogMessages.MESSAGE_PROCESSING_ERROR,
-        this._sessionId.substring(0, SESSION_ID_DISPLAY_LENGTH),
-        err.message,
-      );
+      logger.error(LogMessages.MESSAGE_PROCESSING_ERROR, shortId(this._sessionId), err.message);
       this.onerror?.(err);
-      res.status(HttpStatus.INTERNAL_SERVER_ERROR).json({ error: TransportErrorMessage.INTERNAL_ERROR });
+      sendJsonRpcError(
+        res,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+        JsonRpcErrorCode.INTERNAL_ERROR,
+        TransportErrorMessage.INTERNAL_ERROR,
+      );
     }
   }
 

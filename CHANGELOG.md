@@ -257,6 +257,7 @@ here when you upgrade from 1.2.
   prefix the bare `String(err)` left there.
 - `BoundedMap` moved to `utils/`, so the transport no longer imports from `auth/`. The OIDC discovery cache and the event store use it
   instead of their own capacity and sweep code.
+- Every refusal and failure of the HTTP layer answers through `sendJsonRpcError`: a JSON-RPC error with `id: null`, whichever route refuses. Legacy SSE message errors and the global handler no longer answer with their own shapes.
 
 ### Dependencies
 

@@ -15,8 +15,8 @@ import { JsonRpcErrorCode, HttpStatus, TransportErrorMessage } from "../../../er
 import { logger as baseLogger } from "../../../logger/index.js";
 import { TRANSPORT_LOG_COMPONENTS } from "../constants.js";
 import type { TransportRequestHandler } from "./transport.js";
-import { sendError } from "./transport.js";
 import { errorMessage } from "../../../utils/error-helpers.js";
+import { sendJsonRpcError } from "../json-rpc-response.js";
 
 const logger = baseLogger.child({
   component: TRANSPORT_LOG_COMPONENTS.STREAMABLE_HTTP,
@@ -74,7 +74,7 @@ export class StatelessHandler implements TransportRequestHandler {
       }
     } catch (error) {
       logger.error(LogMessages.STATELESS_ERROR, error);
-      sendError(
+      sendJsonRpcError(
         res,
         HttpStatus.INTERNAL_SERVER_ERROR,
         JsonRpcErrorCode.INTERNAL_ERROR,
@@ -85,7 +85,7 @@ export class StatelessHandler implements TransportRequestHandler {
 
   async handleGet(_req: Request, res: Response): Promise<void> {
     logger.warn(LogMessages.STATELESS_NOT_ALLOWED, "GET");
-    sendError(
+    sendJsonRpcError(
       res,
       HttpStatus.METHOD_NOT_ALLOWED,
       JsonRpcErrorCode.METHOD_NOT_FOUND,
@@ -95,7 +95,7 @@ export class StatelessHandler implements TransportRequestHandler {
 
   async handleDelete(_req: Request, res: Response): Promise<void> {
     logger.warn(LogMessages.STATELESS_NOT_ALLOWED, "DELETE");
-    sendError(
+    sendJsonRpcError(
       res,
       HttpStatus.METHOD_NOT_ALLOWED,
       JsonRpcErrorCode.METHOD_NOT_FOUND,

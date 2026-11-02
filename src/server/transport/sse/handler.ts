@@ -13,15 +13,16 @@
 
 import type { Request, Response } from "express";
 import { SseTransport } from "./transport.js";
-import { createJsonRpcError, JsonRpcErrorCode, HttpStatus, TransportErrorMessage } from "../../../errors/index.js";
+import { JsonRpcErrorCode, HttpStatus, TransportErrorMessage } from "../../../errors/index.js";
 import { logger as baseLogger } from "../../../logger/index.js";
 import type { SessionFactory } from "../types.js";
-import { TRANSPORT_LOG_COMPONENTS, SESSION_ID_DISPLAY_LENGTH } from "../constants.js";
+import { TRANSPORT_LOG_COMPONENTS } from "../constants.js";
 import { SESSION_CLOSE_REASONS } from "../../session/index.js";
 import type { SessionManager } from "../../session/index.js";
 import { buildSessionAuth, closeSessionOnDisconnect, isSessionPrincipal } from "../session-wiring.js";
 import { logSecurityEvent } from "../../middleware/logging.js";
 import { errorMessage } from "../../../utils/error-helpers.js";
+import { sendJsonRpcError, shortId } from "../json-rpc-response.js";
 
 const logger = baseLogger.child({ component: TRANSPORT_LOG_COMPONENTS.SSE });
 
@@ -80,9 +81,12 @@ export class SseRequestHandler {
     // SSE headers and then immediately rejecting the session in create().
     if (!this.sessionManager.hasCapacity() || !this.sessionManager.hasCapacityForTransport("sse")) {
       logger.warn(LogMessages.SESSION_LIMIT_REACHED);
-      res
-        .status(HttpStatus.SERVICE_UNAVAILABLE)
-        .json(createJsonRpcError(JsonRpcErrorCode.SERVER_ERROR, TransportErrorMessage.TOO_MANY_SESSIONS));
+      sendJsonRpcError(
+        res,
+        HttpStatus.SERVICE_UNAVAILABLE,
+        JsonRpcErrorCode.SERVER_ERROR,
+        TransportErrorMessage.TOO_MANY_SESSIONS,
+      );
       return;
     }
 
@@ -117,9 +121,12 @@ export class SseRequestHandler {
         // After transport.start(), SSE headers are already sent — cannot send JSON error.
         // Close the transport; the client will detect the disconnection.
         if (!res.headersSent) {
-          res
-            .status(HttpStatus.SERVICE_UNAVAILABLE)
-            .json(createJsonRpcError(JsonRpcErrorCode.SERVER_ERROR, TransportErrorMessage.TOO_MANY_SESSIONS));
+          sendJsonRpcError(
+            res,
+            HttpStatus.SERVICE_UNAVAILABLE,
+            JsonRpcErrorCode.SERVER_ERROR,
+            TransportErrorMessage.TOO_MANY_SESSIONS,
+          );
         }
         await transport.close();
         return;
@@ -156,9 +163,12 @@ export class SseRequestHandler {
     } catch (error: unknown) {
       logger.error(LogMessages.CONNECTION_SETUP_ERROR, error);
       if (!res.headersSent) {
-        res
-          .status(HttpStatus.INTERNAL_SERVER_ERROR)
-          .json(createJsonRpcError(JsonRpcErrorCode.INTERNAL_ERROR, TransportErrorMessage.INTERNAL_ERROR));
+        sendJsonRpcError(
+          res,
+          HttpStatus.INTERNAL_SERVER_ERROR,
+          JsonRpcErrorCode.INTERNAL_ERROR,
+          TransportErrorMessage.INTERNAL_ERROR,
+        );
       }
     }
   }
@@ -181,19 +191,18 @@ export class SseRequestHandler {
 
     if (!sessionId) {
       logger.warn(LogMessages.POST_REJECTED_NO_SESSION_PARAM, endpoint);
-      res
-        .status(HttpStatus.BAD_REQUEST)
-        .json(createJsonRpcError(JsonRpcErrorCode.SERVER_ERROR, TransportErrorMessage.SESSION_ID_QUERY_REQUIRED));
+      sendJsonRpcError(
+        res,
+        HttpStatus.BAD_REQUEST,
+        JsonRpcErrorCode.SERVER_ERROR,
+        TransportErrorMessage.SESSION_ID_QUERY_REQUIRED,
+      );
       return;
     }
 
     const session = this.sessionManager.get(sessionId);
     if (!session || session.transport.type !== "sse") {
-      logger.warn(
-        LogMessages.POST_REJECTED_SESSION_NOT_FOUND,
-        endpoint,
-        sessionId.substring(0, SESSION_ID_DISPLAY_LENGTH),
-      );
+      logger.warn(LogMessages.POST_REJECTED_SESSION_NOT_FOUND, endpoint, shortId(sessionId));
       res.status(HttpStatus.NOT_FOUND).send(TransportErrorMessage.SESSION_NOT_FOUND);
       return;
     }
@@ -204,7 +213,7 @@ export class SseRequestHandler {
       logSecurityEvent("Session request rejected: authenticated principal does not own the session", {
         method: req.method,
         path: req.path,
-        sessionId: sessionId.substring(0, SESSION_ID_DISPLAY_LENGTH),
+        sessionId: shortId(sessionId),
       });
       res.status(HttpStatus.NOT_FOUND).send(TransportErrorMessage.SESSION_NOT_FOUND);
       return;
@@ -215,16 +224,19 @@ export class SseRequestHandler {
 
     try {
       const method = req.body?.method || "unknown";
-      logger.debug(LogMessages.POST_MESSAGE, endpoint, sessionId.substring(0, SESSION_ID_DISPLAY_LENGTH), method);
+      logger.debug(LogMessages.POST_MESSAGE, endpoint, shortId(sessionId), method);
       // @transport-downcast — Sessions in this handler are exclusively created with SSE transport
       const transport = session.transport.instance as SseTransport;
       await transport.handlePostMessage(req, res, req.body);
     } catch (error: unknown) {
       logger.error(LogMessages.POST_ERROR, sessionId, error);
       if (!res.headersSent) {
-        res
-          .status(HttpStatus.INTERNAL_SERVER_ERROR)
-          .json(createJsonRpcError(JsonRpcErrorCode.INTERNAL_ERROR, TransportErrorMessage.INTERNAL_ERROR));
+        sendJsonRpcError(
+          res,
+          HttpStatus.INTERNAL_SERVER_ERROR,
+          JsonRpcErrorCode.INTERNAL_ERROR,
+          TransportErrorMessage.INTERNAL_ERROR,
+        );
       }
     }
   }

@@ -14,8 +14,9 @@ import type { Request, Response, NextFunction } from "express";
 import { getFrameworkConfig, type FrameworkEnvConfig } from "../../config/index.js";
 import { registerCacheReset } from "../../config/config-cache.js";
 import { isLocalHost } from "../../utils/string-helpers.js";
-import { createJsonRpcError, HttpStatus, JsonRpcErrorCode, TransportErrorMessage } from "../../errors/index.js";
+import { HttpStatus, JsonRpcErrorCode, TransportErrorMessage } from "../../errors/index.js";
 import { logSecurityEvent, truncateForLog } from "./logging.js";
+import { sendJsonRpcError } from "../transport/json-rpc-response.js";
 
 // ============================================================================
 // Security Configuration
@@ -145,9 +146,12 @@ export function dnsRebindingProtection(req: Request, res: Response, next: NextFu
   // Validate Host header (MUST for all configurations).
   if (!host || !isHostAllowed(host)) {
     logSecurityEvent(`DNS Rebinding attempt blocked: Host=${truncateForLog(host)}`);
-    res
-      .status(HttpStatus.FORBIDDEN)
-      .json(createJsonRpcError(JsonRpcErrorCode.SERVER_ERROR, TransportErrorMessage.DNS_REBINDING_BLOCKED));
+    sendJsonRpcError(
+      res,
+      HttpStatus.FORBIDDEN,
+      JsonRpcErrorCode.SERVER_ERROR,
+      TransportErrorMessage.DNS_REBINDING_BLOCKED,
+    );
     return;
   }
 
@@ -169,9 +173,12 @@ export function dnsRebindingProtection(req: Request, res: Response, next: NextFu
       !(isHostAllowed(parsedOrigin.host) || getCorsOrigins().has(parsedOrigin.origin))
     ) {
       logSecurityEvent(`DNS Rebinding attempt blocked: Origin=${truncateForLog(origin)}`);
-      res
-        .status(HttpStatus.FORBIDDEN)
-        .json(createJsonRpcError(JsonRpcErrorCode.SERVER_ERROR, TransportErrorMessage.DNS_REBINDING_BLOCKED));
+      sendJsonRpcError(
+        res,
+        HttpStatus.FORBIDDEN,
+        JsonRpcErrorCode.SERVER_ERROR,
+        TransportErrorMessage.DNS_REBINDING_BLOCKED,
+      );
       return;
     }
   }

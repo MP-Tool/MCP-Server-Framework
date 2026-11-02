@@ -14,12 +14,13 @@
 
 import { Router, type Request, type Response } from "express";
 import { SseRequestHandler } from "../transport/sse/handler.js";
-import { createJsonRpcError, JsonRpcErrorCode, HttpStatus, TransportErrorMessage } from "../../errors/index.js";
+import { JsonRpcErrorCode, HttpStatus, TransportErrorMessage } from "../../errors/index.js";
 import { getFrameworkConfig } from "../../config/index.js";
 import { logger as baseLogger } from "../../logger/index.js";
 import type { SessionFactory } from "../transport/types.js";
 import { TRANSPORT_LOG_COMPONENTS, TRANSPORT_ROUTES } from "../transport/constants.js";
 import type { SessionManager } from "../session/index.js";
+import { sendJsonRpcError } from "../transport/json-rpc-response.js";
 
 const logger = baseLogger.child({ component: TRANSPORT_LOG_COMPONENTS.SSE });
 
@@ -75,9 +76,12 @@ export function createSseRouter(sessionFactory: SessionFactory, sessionManager: 
   if (!config.MCP_LEGACY_SSE_ENABLED) {
     // Return router with endpoints that indicate feature is disabled
     const disabledHandler = (_req: Request, res: Response) => {
-      res
-        .status(HttpStatus.NOT_IMPLEMENTED)
-        .json(createJsonRpcError(JsonRpcErrorCode.SERVER_ERROR, TransportErrorMessage.SSE_DISABLED));
+      sendJsonRpcError(
+        res,
+        HttpStatus.NOT_IMPLEMENTED,
+        JsonRpcErrorCode.SERVER_ERROR,
+        TransportErrorMessage.SSE_DISABLED,
+      );
     };
     router.get(TRANSPORT_ROUTES.SSE, disabledHandler);
     router.post(TRANSPORT_ROUTES.SSE_MESSAGE, disabledHandler);

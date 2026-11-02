@@ -38,11 +38,12 @@ import {
   UseDpopNonceError,
   type DpopVerifier,
 } from "../auth/oauth/dpop.js";
-import { createJsonRpcError, HttpStatus, JsonRpcErrorCode, TransportErrorMessage } from "../../errors/index.js";
+import { HttpStatus, JsonRpcErrorCode, TransportErrorMessage } from "../../errors/index.js";
 import { logger as baseLogger } from "../../logger/index.js";
 import { logSecurityEvent } from "./logging.js";
 import { createFailureBudget } from "./failure-budget.js";
 import { errorMessage } from "../../utils/error-helpers.js";
+import { sendJsonRpcError } from "../transport/json-rpc-response.js";
 
 // `req.auth` is augmented onto Express by the SDK's bearer-auth module (imported above).
 // We add the consumer seam for injecting a pre-built AuthContext (e.g. a custom OIDC bridge);
@@ -427,7 +428,7 @@ function withRequestAuthenticators(
   const reject = (req: Request, res: Response, status: number, error: string, message: string): void => {
     logAuthRejection(req, status);
     res.setHeader("WWW-Authenticate", buildChallenge(req, flow, "Bearer", error, message));
-    res.status(status).json(createJsonRpcError(JsonRpcErrorCode.INVALID_REQUEST, message));
+    sendJsonRpcError(res, status, JsonRpcErrorCode.INVALID_REQUEST, message);
   };
 
   return (req: Request, res: Response, next: NextFunction) => {
@@ -449,9 +450,12 @@ function withRequestAuthenticators(
     if (lockedForMs > 0) {
       logAuthRejection(req, HttpStatus.TOO_MANY_REQUESTS);
       res.setHeader("Retry-After", String(Math.ceil(lockedForMs / 1000)));
-      res
-        .status(HttpStatus.TOO_MANY_REQUESTS)
-        .json(createJsonRpcError(JsonRpcErrorCode.SERVER_ERROR, TransportErrorMessage.RATE_LIMIT_EXCEEDED));
+      sendJsonRpcError(
+        res,
+        HttpStatus.TOO_MANY_REQUESTS,
+        JsonRpcErrorCode.SERVER_ERROR,
+        TransportErrorMessage.RATE_LIMIT_EXCEEDED,
+      );
       return;
     }
 
@@ -461,9 +465,12 @@ function withRequestAuthenticators(
         authInfo = await authenticator.authenticate(req.headers);
       } catch (err) {
         logger.error(LogMessages.AUTHENTICATOR_ERROR, authenticator.name, errorMessage(err));
-        res
-          .status(HttpStatus.SERVICE_UNAVAILABLE)
-          .json(createJsonRpcError(JsonRpcErrorCode.INTERNAL_ERROR, "Authentication is temporarily unavailable"));
+        sendJsonRpcError(
+          res,
+          HttpStatus.SERVICE_UNAVAILABLE,
+          JsonRpcErrorCode.INTERNAL_ERROR,
+          "Authentication is temporarily unavailable",
+        );
         return;
       }
 
@@ -568,7 +575,7 @@ function createGenericAuthMiddleware(
       }
       logAuthRejection(req, status);
       if (status === HttpStatus.UNAUTHORIZED) res.setHeader("WWW-Authenticate", challenge(rejected, message));
-      res.status(status).json(createJsonRpcError(JsonRpcErrorCode.INVALID_REQUEST, message));
+      sendJsonRpcError(res, status, JsonRpcErrorCode.INVALID_REQUEST, message);
     };
 
     const raw = req.headers[headerName];

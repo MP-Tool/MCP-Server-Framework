@@ -72,6 +72,8 @@ import type { StreamableHttpTransportOptions } from "../transport/streamable-htt
 import type { ReadinessConfig } from "../server-options.js";
 import type { EventStore } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { errorMessage } from "../../utils/error-helpers.js";
+import { HttpStatus, JsonRpcErrorCode, TransportErrorMessage } from "../../errors/index.js";
+import { sendJsonRpcError } from "../transport/json-rpc-response.js";
 
 const logger = baseLogger.child({
   component: TRANSPORT_LOG_COMPONENTS.HTTP_SERVER,
@@ -711,15 +713,12 @@ export function createExpressApp(
   // Express identifies error handlers by the 4-parameter signature.
   app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     logger.error(LogMessages.UNHANDLED_MIDDLEWARE_ERROR, err.stack ?? err.message);
-    if (!res.headersSent) {
-      res.status(500).json({
-        jsonrpc: "2.0",
-        error: {
-          code: -32603,
-          message: "Internal server error",
-        },
-      });
-    }
+    sendJsonRpcError(
+      res,
+      HttpStatus.INTERNAL_SERVER_ERROR,
+      JsonRpcErrorCode.INTERNAL_ERROR,
+      TransportErrorMessage.INTERNAL_ERROR,
+    );
   });
 
   return app;

@@ -12,7 +12,8 @@
  */
 
 import type { Request, Response, NextFunction } from "express";
-import { createJsonRpcError, HttpStatus, JsonRpcErrorCode, TransportErrorMessage } from "../../errors/index.js";
+import { HttpStatus, JsonRpcErrorCode, TransportErrorMessage } from "../../errors/index.js";
+import { sendJsonRpcError } from "../transport/json-rpc-response.js";
 import { logSecurityEvent, truncateForLog } from "./logging.js";
 
 /** The only content coding accepted on request bodies. */
@@ -41,8 +42,11 @@ export function rejectEncodedRequestBodies(req: Request, res: Response, next: Ne
   }
 
   logSecurityEvent(`Encoded request body rejected: Content-Encoding=${truncateForLog(header)}`);
-  res
-    .status(HttpStatus.UNSUPPORTED_MEDIA_TYPE)
-    .set("Accept-Encoding", IDENTITY_CODING)
-    .json(createJsonRpcError(JsonRpcErrorCode.INVALID_REQUEST, TransportErrorMessage.UNSUPPORTED_CONTENT_ENCODING));
+  res.set("Accept-Encoding", IDENTITY_CODING);
+  sendJsonRpcError(
+    res,
+    HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+    JsonRpcErrorCode.INVALID_REQUEST,
+    TransportErrorMessage.UNSUPPORTED_CONTENT_ENCODING,
+  );
 }

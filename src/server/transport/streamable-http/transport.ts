@@ -28,12 +28,13 @@ import type { EventStore } from "@modelcontextprotocol/sdk/server/streamableHttp
 
 import type { SessionManager } from "../../session/index.js";
 import type { SessionFactory } from "../types.js";
-import { HttpStatus, TransportErrorMessage, JsonRpcErrorCode, createJsonRpcError } from "../../../errors/index.js";
+import { HttpStatus, TransportErrorMessage, JsonRpcErrorCode } from "../../../errors/index.js";
 import { logger as baseLogger } from "../../../logger/index.js";
-import { TRANSPORT_LOG_COMPONENTS, SESSION_ID_DISPLAY_LENGTH } from "../constants.js";
+import { TRANSPORT_LOG_COMPONENTS } from "../constants.js";
 
 import { StatefulHandler } from "./stateful-handler.js";
 import { StatelessHandler } from "./stateless-handler.js";
+import { sendJsonRpcError } from "../json-rpc-response.js";
 
 const logger = baseLogger.child({
   component: TRANSPORT_LOG_COMPONENTS.STREAMABLE_HTTP,
@@ -54,26 +55,6 @@ export interface TransportRequestHandler {
   handlePost(req: Request, res: Response): Promise<void>;
   handleGet(req: Request, res: Response): Promise<void>;
   handleDelete(req: Request, res: Response): Promise<void>;
-}
-
-// ============================================================================
-// Shared Utilities
-// ============================================================================
-
-/**
- * Sends a JSON-RPC error response if headers haven't been sent.
- */
-export function sendError(res: Response, status: number, code: number, message: string): void {
-  if (!res.headersSent) {
-    res.status(status).json(createJsonRpcError(code, message));
-  }
-}
-
-/**
- * Shortens a session ID for log display.
- */
-export function shortId(sessionId: string): string {
-  return sessionId.substring(0, SESSION_ID_DISPLAY_LENGTH);
 }
 
 /** @internal Log messages for transport router */
@@ -182,7 +163,7 @@ export class StreamableHttpTransport {
       }
     } catch (error) {
       logger.error(LogMessages.UNHANDLED_ERROR, error);
-      sendError(
+      sendJsonRpcError(
         res,
         HttpStatus.INTERNAL_SERVER_ERROR,
         JsonRpcErrorCode.INTERNAL_ERROR,
