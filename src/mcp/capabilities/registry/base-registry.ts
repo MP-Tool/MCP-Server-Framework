@@ -155,6 +155,21 @@ export abstract class BaseRegistry<T extends RegistryItem> {
   }
 
   /**
+   * Register a definition built by a generic factory (`defineTool()`, `defineTask()`, `definePrompt()`).
+   *
+   * A definition is invariant in its generics: they appear in both covariant (schema) and
+   * contravariant (handler parameter) positions, so a typed definition does not fit the erased
+   * type the registry stores. That is safe because the SDK validates input against the schema at
+   * runtime before a handler is invoked.
+   *
+   * @internal
+   */
+  registerFromFactory(item: RegistryItem): boolean {
+    // @type-variance — Generic input/output erased for homogeneous storage; SDK validates at runtime
+    return this.registerOrReplace(item as T);
+  }
+
+  /**
    * Unregister an item by name.
    *
    * @param name - Name of the item to remove

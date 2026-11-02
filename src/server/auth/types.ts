@@ -263,6 +263,8 @@ export interface AuthOptions {
    *
    * **Default: `false`** (spec-konform — all capabilities are listed regardless of scopes).
    * Enforcement always happens at execution time (403), independent of this setting.
+   * A list shows what a call would allow: requests without auth and without `anonymousScopes`
+   * (stdio) are not gated, so they see everything.
    *
    * Enable this for UIs that should only show actionable items to users.
    */

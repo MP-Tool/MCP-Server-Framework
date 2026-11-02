@@ -18,19 +18,16 @@ import type { ToolTaskHandler as SdkToolTaskHandler } from "@modelcontextprotoco
 import type { RequestTaskStore } from "@modelcontextprotocol/sdk/shared/protocol.js";
 import type { CreateTaskResult } from "@modelcontextprotocol/sdk/types.js";
 
-import type { z } from "zod";
-
 import type {
   TaskToolDefinition,
   TaskToolProvider,
   TaskCreateContext,
   TaskOperationContext,
   TaskSupport,
+  ToolContext,
 } from "../../types/index.js";
-import { withSpan, MCP_ATTRIBUTES, SpanKind } from "../../../telemetry/index.js";
-import { getServerMetrics } from "../../../telemetry/metrics.js";
+import { MCP_ATTRIBUTES } from "../../../telemetry/index.js";
 import { BaseRegistry } from "./base-registry.js";
-import type { ScrubbingBindOptions } from "./base-registry.js";
 import {
   buildClientRequests,
   buildRequestContext,
@@ -40,7 +37,8 @@ import {
 } from "./request-context.js";
 import type { ClientRequestChannel, McpLogSender, RequestBindOptions, SdkRequestExtra } from "./request-context.js";
 import { scrubThrownError } from "./result-scrub.js";
-import { enforceScopeOrThrow, scopeSubject } from "./scope-enforcement.js";
+import { logOperationFailure, runBoundOperation } from "./bound-operation.js";
+import { checkScopes } from "./scope-enforcement.js";
 import { errorMessage } from "../../../utils/error-helpers.js";
 
 // ============================================================================
@@ -52,13 +50,20 @@ const SdkBindingMessages = {
   TASK_TOOL_REGISTERED: "Registered task tool: %s (taskSupport=%s)",
   NO_TASK_TOOLS: "No task tools to register",
   TASK_EXECUTING: "Task tool [%s] executing operation: %s",
-  TASK_COMPLETED: "Task tool [%s:%s] completed in %dms",
-  TASK_ERROR: "Error in task tool [%s:%s]:",
+  TASK_COMPLETED: "Task tool [%s] completed in %dms",
+  TASK_ERROR: "Error in task tool [%s]:",
   TASK_NOT_RESUMED: "Task %s not set back to working, it has ended: %s",
 } as const;
 
 /** Fixed, so a caller who is refused cannot choose how long the failed task stays in the store. */
 const FAILED_TASK_TTL_MS = 5 * 60 * 1000;
+
+/** The span's operation attribute for each task operation. */
+const TASK_SPAN_OPERATIONS = {
+  createTask: "task_create",
+  getTask: "task_get",
+  getTaskResult: "task_get_result",
+} as const;
 
 /** Task tools have their own lifecycle and do not emit the per-call tool.call audit. */
 const noTaskAudit = (): void => {};
@@ -127,22 +132,6 @@ export class TaskToolRegistry extends BaseRegistry<TaskToolDefinition> implement
   }
 
   // ──────────────────────────────────────────────────────────────────────────
-  // Generic Registration (Variance-Safe)
-  // ──────────────────────────────────────────────────────────────────────────
-
-  /**
-   * Register a task tool from a generic factory function.
-   *
-   * Centralizes TypeScript generic variance handling. See ToolRegistry for
-   * detailed explanation of the variance pattern.
-   *
-   * @internal Used by defineTask() — prefer registerOrReplace() for non-generic usage.
-   */
-  registerFromFactory<TInput extends z.ZodType>(taskTool: TaskToolDefinition<TInput>): boolean {
-    return this.registerOrReplace(taskTool);
-  }
-
-  // ──────────────────────────────────────────────────────────────────────────
   // TaskToolProvider Implementation
   // ──────────────────────────────────────────────────────────────────────────
 
@@ -173,7 +162,7 @@ export class TaskToolRegistry extends BaseRegistry<TaskToolDefinition> implement
    * @experimental
    */
   static bindToSdk(sdk: McpServer, taskTools: readonly TaskToolDefinition[], options: TaskToolBindOptions): void {
-    const { logger, anonymousScopes, resultScrubber } = options;
+    const { logger } = options;
     const binding: TaskToolBinding = { ...options, sdk, sendMcpLog: createMcpLogSender(options) };
 
     if (taskTools.length === 0) {
@@ -195,24 +184,14 @@ export class TaskToolRegistry extends BaseRegistry<TaskToolDefinition> implement
           try {
             // Scope enforcement (RBAC) before any background work exists. `createTask` is the
             // only entry point the SDK uses to start a task, so this gates every caller.
-            enforceScopeOrThrow(
-              taskTool.requiredScopes,
-              scopeSubject(extra.authInfo, anonymousScopes),
-              "TaskTool",
-              taskTool.name,
-              logger,
+            checkScopes(
+              { requiredScopes: taskTool.requiredScopes, type: "TaskTool", name: taskTool.name },
               extra,
+              binding,
             );
             const context = TaskToolRegistry.buildCreateContext(taskSupport, extra, binding);
-            return await runInRequestContext(context, extra, binding.sendMcpLog, () =>
-              TaskToolRegistry.runTaskOp(
-                taskTool,
-                "createTask",
-                "task_create",
-                context,
-                { logger, resultScrubber },
-                () => taskTool.taskHandler.createTask(args, context),
-              ),
+            return await TaskToolRegistry.runTaskOp(taskTool, "createTask", context, extra, binding, () =>
+              taskTool.taskHandler.createTask(args, context),
             );
           } catch (error) {
             return TaskToolRegistry.createFailedTask(extra.taskStore, error);
@@ -221,24 +200,15 @@ export class TaskToolRegistry extends BaseRegistry<TaskToolDefinition> implement
 
         getTask: (args: unknown, extra) => {
           const context = TaskToolRegistry.buildOperationContext(extra, binding);
-          return runInRequestContext(context, extra, binding.sendMcpLog, () =>
-            TaskToolRegistry.runTaskOp(taskTool, "getTask", "task_get", context, { logger, resultScrubber }, () =>
-              taskTool.taskHandler.getTask(args, context),
-            ),
+          return TaskToolRegistry.runTaskOp(taskTool, "getTask", context, extra, binding, () =>
+            taskTool.taskHandler.getTask(args, context),
           );
         },
 
         getTaskResult: (args: unknown, extra) => {
           const context = TaskToolRegistry.buildOperationContext(extra, binding);
-          return runInRequestContext(context, extra, binding.sendMcpLog, () =>
-            TaskToolRegistry.runTaskOp(
-              taskTool,
-              "getTaskResult",
-              "task_get_result",
-              context,
-              { logger, resultScrubber },
-              () => taskTool.taskHandler.getTaskResult(args, context),
-            ),
+          return TaskToolRegistry.runTaskOp(taskTool, "getTaskResult", context, extra, binding, () =>
+            taskTool.taskHandler.getTaskResult(args, context),
           );
         },
       };
@@ -356,48 +326,40 @@ export class TaskToolRegistry extends BaseRegistry<TaskToolDefinition> implement
     };
   }
 
-  /**
-   * Shared skeleton for the three task operations: span + operation logging +
-   * per-operation request metrics around the given handler call. The three
-   * SDK callbacks differ only in context shape — everything else lives here
-   * exactly once.
-   */
+  /** One task operation, inside its ambient context. The three differ only in context shape. */
   private static runTaskOp<T>(
     taskTool: TaskToolDefinition,
-    op: "createTask" | "getTask" | "getTaskResult",
-    spanOperation: string,
-    context: Pick<TaskCreateContext, "requestId" | "sessionId">,
-    { logger, resultScrubber }: Pick<ScrubbingBindOptions, "logger" | "resultScrubber">,
+    op: keyof typeof TASK_SPAN_OPERATIONS,
+    context: ToolContext,
+    extra: SdkRequestExtra,
+    binding: TaskToolBinding,
     run: () => Promise<T>,
   ): Promise<T> {
-    const startTime = Date.now();
-    let success = true;
-    return withSpan(
-      `mcp.task.${taskTool.name}.${op}`,
-      async (span) => {
-        span.setAttributes({
+    const { logger, resultScrubber, sendMcpLog } = binding;
+    const label = `${taskTool.name}:${op}`;
+    return runInRequestContext(context, extra, sendMcpLog, () =>
+      runBoundOperation({
+        spanName: `mcp.task.${taskTool.name}.${op}`,
+        metricName: label,
+        attributes: {
           [MCP_ATTRIBUTES.TOOL_NAME]: taskTool.name,
-          [MCP_ATTRIBUTES.OPERATION]: spanOperation,
-          [MCP_ATTRIBUTES.REQUEST_ID]: String(context.requestId),
-          ...(context.sessionId && { [MCP_ATTRIBUTES.SESSION_ID]: context.sessionId }),
-        });
-        try {
+          [MCP_ATTRIBUTES.OPERATION]: TASK_SPAN_OPERATIONS[op],
+        },
+        request: context,
+        run: () => {
           logger.debug(SdkBindingMessages.TASK_EXECUTING, taskTool.name, op);
-          return await run();
-        } catch (error) {
-          success = false;
-          span.setAttribute(MCP_ATTRIBUTES.SUCCESS, false);
-          logger.error(SdkBindingMessages.TASK_ERROR, taskTool.name, op, error);
-          throw scrubThrownError(error, resultScrubber);
-        } finally {
-          const durationMs = Date.now() - startTime;
-          getServerMetrics().recordRequest(`${taskTool.name}:${op}`, durationMs, success);
+          return run();
+        },
+        toError: (error) => {
+          logOperationFailure(logger, SdkBindingMessages.TASK_ERROR, label, error);
+          return scrubThrownError(error, resultScrubber);
+        },
+        onSettled: (success, durationMs) => {
           if (success) {
-            logger.debug(SdkBindingMessages.TASK_COMPLETED, taskTool.name, op, durationMs);
+            logger.debug(SdkBindingMessages.TASK_COMPLETED, label, durationMs);
           }
-        }
-      },
-      { kind: SpanKind.SERVER },
+        },
+      }),
     );
   }
 }

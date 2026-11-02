@@ -15,16 +15,14 @@ import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
-import type { z } from "zod";
-
 import type { ToolDefinition, ToolContext, ToolProvider, AuditToolIoLevel } from "../../types/index.js";
 import { SecretScrubber } from "../../../logger/index.js";
 import { scrubCallToolResult, scrubThrownError } from "./result-scrub.js";
-import { JsonRpcErrorCode, AppError } from "../../../errors/index.js";
-import { withSpan, MCP_ATTRIBUTES, SpanKind } from "../../../telemetry/index.js";
-import { getServerMetrics } from "../../../telemetry/metrics.js";
+import { JsonRpcErrorCode } from "../../../errors/index.js";
+import { MCP_ATTRIBUTES } from "../../../telemetry/index.js";
 import { BaseRegistry } from "./base-registry.js";
-import { enforceScopeOrThrow, scopeSubject } from "./scope-enforcement.js";
+import { logOperationFailure, runBoundOperation } from "./bound-operation.js";
+import { checkScopes } from "./scope-enforcement.js";
 import {
   buildClientRequests,
   buildRequestContext,
@@ -206,30 +204,6 @@ export class ToolRegistry extends BaseRegistry<ToolDefinition> implements ToolPr
   }
 
   // ──────────────────────────────────────────────────────────────────────────
-  // Generic Registration (Variance-Safe)
-  // ──────────────────────────────────────────────────────────────────────────
-  /**
-   * Register a tool from a generic factory function.
-   *
-   * Centralizes TypeScript generic variance handling. `ToolDefinition<TInput>`
-   * is invariant — `TInput` appears in both covariant (input property) and
-   * contravariant (handler parameter) positions via Zod's type mapping.
-   * TypeScript requires `as unknown as` because neither `ToolDefinition<TInput>`
-   * nor `ToolDefinition<ZodType>` sufficiently overlaps with the other.
-   *
-   * This is safe because the MCP SDK validates input via the Zod schema
-   * at runtime before the handler is invoked.
-   *
-   * @internal Used by defineTool() — prefer registerOrReplace() for non-generic usage.
-   */
-  registerFromFactory<TInput extends z.ZodType, TOutput extends z.ZodType>(
-    tool: ToolDefinition<TInput, TOutput>,
-  ): boolean {
-    // @type-variance — Generic input/output erased for homogeneous storage; SDK validates at runtime
-    return this.registerOrReplace(tool as unknown as ToolDefinition);
-  }
-
-  // ──────────────────────────────────────────────────────────────────────────
   // ToolProvider Implementation
   // ──────────────────────────────────────────────────────────────────────────
 
@@ -310,15 +284,7 @@ export class ToolRegistry extends BaseRegistry<ToolDefinition> implements ToolPr
     // Tool-level scope enforcement (RBAC). Anonymous requests fall back to the
     // restricted anonymous scope set (if configured) so they are gated too;
     // `context.auth` stays derived from the real `authInfo` only.
-    enforceScopeOrThrow(
-      tool.requiredScopes,
-      // SDK flows req.auth → extra.authInfo when bearer auth middleware is active
-      scopeSubject(extra.authInfo, binding.anonymousScopes),
-      "Tool",
-      tool.name,
-      binding.logger,
-      extra,
-    );
+    checkScopes({ requiredScopes: tool.requiredScopes, type: "Tool", name: tool.name }, extra, binding);
 
     // Per-call audit accumulator: domain detail (e.g. affected resources) the handler
     // attaches via context.recordAuditDetail, merged into the final tool.call event.
@@ -341,62 +307,49 @@ export class ToolRegistry extends BaseRegistry<ToolDefinition> implements ToolPr
   private static executeToolCall(call: ToolCall, binding: ToolCallBinding): Promise<CallToolResult> {
     const { tool, args, context } = call;
     const { logger, resultScrubber } = binding;
-    const startTime = Date.now();
-    let success = true;
     let handlerResult: CallToolResult | undefined;
 
-    return withSpan(
-      `mcp.tool.${tool.name}`,
-      async (span) => {
+    return runBoundOperation({
+      spanName: `mcp.tool.${tool.name}`,
+      metricName: tool.name,
+      attributes: {
+        [MCP_ATTRIBUTES.TOOL_NAME]: tool.name,
+        [MCP_ATTRIBUTES.OPERATION]: "tool_call",
+      },
+      request: context,
+      run: async (span) => {
+        // Check for pre-cancellation
+        if (context.abortSignal.aborted) {
+          // @sdk-constraint — SDK ErrorCode has no cancellation code; use framework's REQUEST_CANCELLED (-32002)
+          throw new McpError(JsonRpcErrorCode.REQUEST_CANCELLED, SdkBindingMessages.REQUEST_CANCELLED_BEFORE);
+        }
+
+        logger.debug(SdkBindingMessages.TOOL_EXECUTING, tool.name);
+
+        const result = await tool.handler(args, context);
+        handlerResult = result; // captured (raw) for the audit trail; the audit scrubs independently
+
+        // Record result metadata on span
         span.setAttributes({
-          [MCP_ATTRIBUTES.TOOL_NAME]: tool.name,
-          [MCP_ATTRIBUTES.OPERATION]: "tool_call",
-          [MCP_ATTRIBUTES.REQUEST_ID]: String(context.requestId),
-          ...(context.sessionId && {
-            [MCP_ATTRIBUTES.SESSION_ID]: context.sessionId,
-          }),
+          [MCP_ATTRIBUTES.RESULT_IS_ERROR]: result.isError === true,
+          // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- defensive at the SDK result boundary; content may be absent
+          [MCP_ATTRIBUTES.RESULT_CONTENT_COUNT]: result.content?.length ?? 0,
         });
 
-        try {
-          // Check for pre-cancellation
-          if (context.abortSignal.aborted) {
-            // @sdk-constraint — SDK ErrorCode has no cancellation code; use framework's REQUEST_CANCELLED (-32002)
-            throw new McpError(JsonRpcErrorCode.REQUEST_CANCELLED, SdkBindingMessages.REQUEST_CANCELLED_BEFORE);
-          }
-
-          logger.debug(SdkBindingMessages.TOOL_EXECUTING, tool.name);
-
-          const result = await tool.handler(args, context);
-          handlerResult = result; // captured (raw) for the audit trail; the audit scrubs independently
-
-          // Record result metadata on span
-          span.setAttributes({
-            [MCP_ATTRIBUTES.SUCCESS]: true,
-            [MCP_ATTRIBUTES.RESULT_IS_ERROR]: result.isError === true,
-            // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- defensive at the SDK result boundary; content may be absent at runtime.
-            [MCP_ATTRIBUTES.RESULT_CONTENT_COUNT]: result.content?.length ?? 0,
-          });
-
-          // Central secret-redaction boundary: the only place every tool result
-          // passes before it reaches the SDK (→ client transcript → model provider).
-          return resultScrubber && tool.scrubResult !== false
-            ? scrubCallToolResult(result, resultScrubber, logger, tool.name)
-            : result;
-        } catch (error) {
-          success = false;
-          span.setAttribute(MCP_ATTRIBUTES.SUCCESS, false);
-          throw ToolRegistry.toCallError(error, call, binding);
-        } finally {
-          const durationMs = Date.now() - startTime;
-          getServerMetrics().recordRequest(tool.name, durationMs, success);
-          if (success) {
-            logger.debug(SdkBindingMessages.TOOL_COMPLETED, tool.name, durationMs);
-          }
-          ToolRegistry.auditToolCall(call, success, durationMs, handlerResult, binding);
-        }
+        // Central secret-redaction boundary: the only place every tool result
+        // passes before it reaches the SDK (→ client transcript → model provider).
+        return resultScrubber && tool.scrubResult !== false
+          ? scrubCallToolResult(result, resultScrubber, logger, tool.name)
+          : result;
       },
-      { kind: SpanKind.SERVER },
-    );
+      toError: (error) => ToolRegistry.toCallError(error, call, binding),
+      onSettled: (success, durationMs) => {
+        if (success) {
+          logger.debug(SdkBindingMessages.TOOL_COMPLETED, tool.name, durationMs);
+        }
+        ToolRegistry.auditToolCall(call, success, durationMs, handlerResult, binding);
+      },
+    });
   }
 
   /** Logs a failed tool call and returns the error the SDK should answer with. */
@@ -410,11 +363,7 @@ export class ToolRegistry extends BaseRegistry<ToolDefinition> implements ToolPr
       return new McpError(JsonRpcErrorCode.REQUEST_CANCELLED, SdkBindingMessages.REQUEST_CANCELLED);
     }
 
-    if (error instanceof AppError && error.statusCode < 500) {
-      logger.warn(SdkBindingMessages.TOOL_ERROR, tool.name, error.message);
-    } else {
-      logger.error(SdkBindingMessages.TOOL_ERROR, tool.name, error);
-    }
+    logOperationFailure(logger, SdkBindingMessages.TOOL_ERROR, tool.name, error);
 
     if (error instanceof McpError) {
       return scrubThrownError(error, resultScrubber);

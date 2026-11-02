@@ -19,13 +19,14 @@ import type { z } from "zod";
 
 import type { PromptDefinition, PromptMessage, PromptProvider, CompletionCallback } from "../../types/index.js";
 import type { Logger } from "../../../logger/index.js";
-import { withSpan, MCP_ATTRIBUTES, SpanKind } from "../../../telemetry/index.js";
+import { MCP_ATTRIBUTES } from "../../../telemetry/index.js";
 import { BaseRegistry, withProtocolErrors } from "./base-registry.js";
 import type { ScrubbingBindOptions } from "./base-registry.js";
 import { scrubThrownError } from "./result-scrub.js";
 import { AppError } from "../../../errors/index.js";
-import { enforceScopeOrThrow, scopeSubject } from "./scope-enforcement.js";
-import type { ScopeCheckRequest, SdkAuthInfo } from "./scope-enforcement.js";
+import { logOperationFailure, runBoundOperation, safeComplete } from "./bound-operation.js";
+import { checkScopes } from "./scope-enforcement.js";
+import type { ScopeCheckRequest } from "./scope-enforcement.js";
 import { errorMessage } from "../../../utils/error-helpers.js";
 
 // ============================================================================
@@ -37,7 +38,7 @@ const SdkBindingMessages = {
   PROMPT_REGISTERED: "Registered prompt: %s",
   NO_PROMPTS: "No prompts to register",
   PROMPT_GETTING: "Getting prompt: %s with args %j",
-  PROMPT_ERROR: "Error generating prompt %s: %s",
+  PROMPT_ERROR: "Error generating prompt %s:",
 } as const;
 
 // ============================================================================
@@ -51,10 +52,6 @@ const SdkBindingMessages = {
 export type PromptBindOptions = ScrubbingBindOptions;
 
 /** The part of the SDK's request extra a prompt binding reads. */
-interface PromptExtra extends ScopeCheckRequest {
-  readonly authInfo?: SdkAuthInfo;
-}
-
 // ============================================================================
 // Prompt Registry Class
 // ============================================================================
@@ -98,25 +95,6 @@ export class PromptRegistry extends BaseRegistry<PromptDefinition> implements Pr
   }
 
   // ──────────────────────────────────────────────────────────────────────────
-  // Generic Registration (Variance-Safe)
-  // ──────────────────────────────────────────────────────────────────────────
-
-  /**
-   * Register a prompt from a generic factory function.
-   *
-   * Centralizes TypeScript generic variance handling. `PromptDefinition<TInput>`
-   * is invariant — `TInput` appears in both covariant (input property) and
-   * contravariant (generate parameter) positions via Zod's type mapping.
-   * TypeScript requires `as unknown as` because neither type sufficiently
-   * overlaps with the other (invariance).
-   *
-   * @internal Used by definePrompt() — prefer registerOrReplace() for non-generic usage.
-   */
-  registerFromFactory<TInput extends z.ZodObject>(prompt: PromptDefinition<TInput>): boolean {
-    return this.registerOrReplace(prompt);
-  }
-
-  // ──────────────────────────────────────────────────────────────────────────
   // PromptProvider Implementation
   // ──────────────────────────────────────────────────────────────────────────
 
@@ -153,7 +131,7 @@ export class PromptRegistry extends BaseRegistry<PromptDefinition> implements Pr
    * @internal
    */
   static bindToSdk(sdk: McpServer, prompts: readonly PromptDefinition[], options: PromptBindOptions): void {
-    const { logger, anonymousScopes, resultScrubber } = options;
+    const { logger, resultScrubber } = options;
 
     if (prompts.length === 0) {
       logger.trace(SdkBindingMessages.NO_PROMPTS);
@@ -185,54 +163,45 @@ export class PromptRegistry extends BaseRegistry<PromptDefinition> implements Pr
       sdk.registerPrompt(
         prompt.name,
         config,
-        withProtocolErrors(async (...callArgs: [unknown, PromptExtra] | [PromptExtra]) => {
+        withProtocolErrors(async (...callArgs: [unknown, ScopeCheckRequest] | [ScopeCheckRequest]) => {
           // @sdk-constraint — the SDK calls `cb(args, extra)` with an args schema and `cb(extra)` without
           const [args, extra] = callArgs.length === 2 ? callArgs : [{}, callArgs[0]];
 
           // Scope enforcement (RBAC)
-          enforceScopeOrThrow(
-            prompt.requiredScopes,
-            scopeSubject(extra.authInfo, anonymousScopes),
-            "Prompt",
-            prompt.name,
-            logger,
-            extra,
-          );
+          checkScopes({ requiredScopes: prompt.requiredScopes, type: "Prompt", name: prompt.name }, extra, options);
 
-          return withSpan(
-            `mcp.prompt.${prompt.name}`,
-            async (span) => {
-              span.setAttributes({
-                [MCP_ATTRIBUTES.PROMPT_NAME]: prompt.name,
-                [MCP_ATTRIBUTES.OPERATION]: "prompt_generate",
-              });
-
+          return runBoundOperation({
+            spanName: `mcp.prompt.${prompt.name}`,
+            metricName: `prompt:${prompt.name}`,
+            attributes: {
+              [MCP_ATTRIBUTES.PROMPT_NAME]: prompt.name,
+              [MCP_ATTRIBUTES.OPERATION]: "prompt_generate",
+            },
+            request: extra,
+            run: async (span) => {
               logger.trace(SdkBindingMessages.PROMPT_GETTING, prompt.name, args);
 
-              try {
-                // @sdk-constraint — SDK prompt callback types args as unknown
-                const messages = await prompt.generate(args as Record<string, unknown>);
+              // @sdk-constraint — SDK prompt callback types args as unknown
+              const messages = await prompt.generate(args as Record<string, unknown>);
 
-                span.setAttribute(MCP_ATTRIBUTES.RESULT_CONTENT_COUNT, messages.length);
+              span.setAttribute(MCP_ATTRIBUTES.RESULT_CONTENT_COUNT, messages.length);
 
-                return {
-                  messages: messages.map((m: PromptMessage) => ({
-                    role: m.role,
-                    content: { type: "text" as const, text: m.content },
-                  })),
-                };
-              } catch (error) {
-                const msg = errorMessage(error);
-                logger.error(SdkBindingMessages.PROMPT_ERROR, prompt.name, msg);
-                if (error instanceof AppError) throw scrubThrownError(error, resultScrubber);
-                throw scrubThrownError(
-                  new McpError(ErrorCode.InternalError, `Prompt '${prompt.name}' failed: ${msg}`),
-                  resultScrubber,
-                );
-              }
+              return {
+                messages: messages.map((m: PromptMessage) => ({
+                  role: m.role,
+                  content: { type: "text" as const, text: m.content },
+                })),
+              };
             },
-            { kind: SpanKind.SERVER },
-          );
+            toError: (error) => {
+              logOperationFailure(logger, SdkBindingMessages.PROMPT_ERROR, prompt.name, error);
+              if (error instanceof AppError) return scrubThrownError(error, resultScrubber);
+              return scrubThrownError(
+                new McpError(ErrorCode.InternalError, `Prompt '${prompt.name}' failed: ${errorMessage(error)}`),
+                resultScrubber,
+              );
+            },
+          });
         }),
       );
       logger.trace(SdkBindingMessages.PROMPT_REGISTERED, prompt.name);
@@ -289,16 +258,11 @@ export class PromptRegistry extends BaseRegistry<PromptDefinition> implements Pr
       // Object.defineProperty with configurable:false. Since definitions are global
       // singletons (DD-002), a second session would fail with "Cannot redefine property".
       const cloned = fieldSchema.describe(fieldSchema.description ?? "");
-      wrapped[fieldName] = completable(cloned, async (value: unknown) => {
-        try {
-          // @sdk-constraint — the SDK types the value by the erased schema; a completion argument is a string
-          const result = await complete(fieldName, value as string);
-          return result.values;
-        } catch (error) {
-          logger.warn("Completion callback failed for field '%s': %s", fieldName, errorMessage(error));
-          return [];
-        }
-      });
+      // @sdk-constraint — the SDK types the value by the erased schema; a completion argument is a string
+      wrapped[fieldName] = completable(
+        cloned,
+        safeComplete(complete, fieldName, logger) as (value: unknown) => Promise<string[]>,
+      );
     }
 
     return wrapped;

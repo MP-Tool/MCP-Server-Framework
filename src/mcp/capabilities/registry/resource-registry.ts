@@ -28,11 +28,12 @@ import type {
 import type { SecretScrubber } from "../../../utils/scrubbing/index.js";
 import { scrubByMimeType } from "../../../utils/scrubbing/index.js";
 import { scrubThrownError } from "./result-scrub.js";
-import { withSpan, MCP_ATTRIBUTES, SpanKind } from "../../../telemetry/index.js";
+import { MCP_ATTRIBUTES } from "../../../telemetry/index.js";
 import { BaseRegistry, withProtocolErrors } from "./base-registry.js";
 import type { ScrubbingBindOptions } from "./base-registry.js";
-import { enforceScopeOrThrow, scopeSubject } from "./scope-enforcement.js";
-import type { ScopeCheckRequest, SdkAuthInfo } from "./scope-enforcement.js";
+import { logOperationFailure, runBoundOperation, safeComplete } from "./bound-operation.js";
+import { checkScopes } from "./scope-enforcement.js";
+import type { ScopeCheckRequest } from "./scope-enforcement.js";
 import { formatZodIssues } from "../../../utils/zod-helpers.js";
 import { logger as baseLogger } from "../../../logger/index.js";
 import type { Logger } from "../../../logger/index.js";
@@ -50,8 +51,8 @@ const SdkBindingMessages = {
   TEMPLATE_REGISTERED: "Registered resource template: %s (%s)",
   TEMPLATE_LIST_FAILED: "Failed to list resources for template %s: %s",
   NO_RESOURCES: "No resources to register",
-  RESOURCE_READ_ERROR: "Error reading resource %s: %s",
-  TEMPLATE_READ_ERROR: "Error reading resource template %s: %s",
+  RESOURCE_READ_ERROR: "Error reading resource %s:",
+  TEMPLATE_READ_ERROR: "Error reading resource template %s:",
   RESOURCE_READING: "Reading resource: %s",
   TEMPLATE_READING: "Reading resource template: %s with variables %j",
   TEMPLATE_VALIDATION_FAILED: "Resource template %s: parameter validation failed: %s",
@@ -101,9 +102,6 @@ class ResourceTemplateRegistry extends BaseRegistry<ResourceTemplateDefinition> 
 // ============================================================================
 // SDK Types
 // ============================================================================
-
-/** The part of the SDK's `extra` argument a resource callback uses. */
-type SdkResourceExtra = ScopeCheckRequest & { authInfo?: SdkAuthInfo };
 
 /** The SDK's `resources/read` result shape. */
 type ResourceContents = {
@@ -352,7 +350,7 @@ export class ResourceRegistry implements ResourceProvider {
         resource.name,
         resource.uri,
         { description: resource.description, mimeType: resource.mimeType },
-        withProtocolErrors((_uri: URL, extra: SdkResourceExtra) =>
+        withProtocolErrors((_uri: URL, extra: ScopeCheckRequest) =>
           ResourceRegistry.readStaticResource(resource, extra, options),
         ),
       );
@@ -365,7 +363,7 @@ export class ResourceRegistry implements ResourceProvider {
         template.name,
         ResourceRegistry.buildSdkTemplate(template, logger),
         { description: template.description, mimeType: template.mimeType },
-        withProtocolErrors((_uri: URL, variables: Record<string, string | string[]>, extra: SdkResourceExtra) =>
+        withProtocolErrors((_uri: URL, variables: Record<string, string | string[]>, extra: ScopeCheckRequest) =>
           ResourceRegistry.readTemplateResource(template, variables, extra, options),
         ),
       );
@@ -380,94 +378,80 @@ export class ResourceRegistry implements ResourceProvider {
   /** One `resources/read` of a static resource. */
   private static readStaticResource(
     resource: ResourceStaticDefinition,
-    extra: SdkResourceExtra,
-    { logger, resultScrubber, anonymousScopes }: ResourceBindOptions,
+    extra: ScopeCheckRequest,
+    options: ResourceBindOptions,
   ): Promise<ResourceContents> {
+    const { logger, resultScrubber } = options;
+
     // Scope enforcement (RBAC)
-    enforceScopeOrThrow(
-      resource.requiredScopes,
-      scopeSubject(extra.authInfo, anonymousScopes),
-      "Resource",
-      resource.uri,
-      logger,
-      extra,
-    );
+    checkScopes({ requiredScopes: resource.requiredScopes, type: "Resource", name: resource.uri }, extra, options);
 
-    return withSpan(
-      `mcp.resource.read`,
-      async (span) => {
-        span.setAttributes({
-          [MCP_ATTRIBUTES.RESOURCE_URI]: resource.uri,
-          [MCP_ATTRIBUTES.OPERATION]: "resource_read",
-        });
-
-        logger.trace(SdkBindingMessages.RESOURCE_READING, resource.uri);
-
-        try {
-          const raw = await resource.read(ResourceRegistry.buildResourceContext(extra));
-          return ResourceRegistry.emitResourceContents(resource.uri, raw, resource.mimeType, resultScrubber);
-        } catch (error) {
-          const msg = errorMessage(error);
-          logger.error(SdkBindingMessages.RESOURCE_READ_ERROR, resource.uri, msg);
-          throw scrubThrownError(error, resultScrubber);
-        }
+    return runBoundOperation({
+      spanName: "mcp.resource.read",
+      metricName: `resource:${resource.uri}`,
+      attributes: {
+        [MCP_ATTRIBUTES.RESOURCE_URI]: resource.uri,
+        [MCP_ATTRIBUTES.OPERATION]: "resource_read",
       },
-      { kind: SpanKind.SERVER },
-    );
+      request: extra,
+      run: async () => {
+        logger.trace(SdkBindingMessages.RESOURCE_READING, resource.uri);
+        const raw = await resource.read(ResourceRegistry.buildResourceContext(extra));
+        return ResourceRegistry.emitResourceContents(resource.uri, raw, resource.mimeType, resultScrubber);
+      },
+      toError: (error) => {
+        logOperationFailure(logger, SdkBindingMessages.RESOURCE_READ_ERROR, resource.uri, error);
+        return scrubThrownError(error, resultScrubber);
+      },
+    });
   }
 
   /** One `resources/read` matching a template. */
-  private static readTemplateResource(
+  private static async readTemplateResource(
     template: ResourceTemplateDefinition,
     variables: Record<string, string | string[]>,
-    extra: SdkResourceExtra,
+    extra: ScopeCheckRequest,
     options: ResourceBindOptions,
   ): Promise<ResourceContents> {
-    const { logger, resultScrubber, anonymousScopes } = options;
+    const { logger, resultScrubber } = options;
 
     // Scope enforcement (RBAC)
-    enforceScopeOrThrow(
-      template.requiredScopes,
-      scopeSubject(extra.authInfo, anonymousScopes),
-      "Resource",
-      template.uriTemplate,
-      logger,
+    checkScopes(
+      { requiredScopes: template.requiredScopes, type: "Resource", name: template.uriTemplate },
       extra,
+      options,
     );
 
-    return withSpan(
-      `mcp.resource.read`,
-      async (span) => {
-        span.setAttributes({
-          [MCP_ATTRIBUTES.RESOURCE_TEMPLATE]: template.uriTemplate,
-          [MCP_ATTRIBUTES.OPERATION]: "resource_read",
-        });
+    // Convert string[] to string for simple templates
+    const params: Record<string, string> = {};
+    for (const [key, value] of Object.entries(variables)) {
+      params[key] = Array.isArray(value) ? (value[0] ?? "") : value;
+    }
 
-        logger.trace(SdkBindingMessages.TEMPLATE_READING, template.uriTemplate, variables);
+    await ResourceRegistry.validateTemplateParams(template, params, options);
 
-        // Convert string[] to string for simple templates
-        const params: Record<string, string> = {};
-        for (const [key, value] of Object.entries(variables)) {
-          params[key] = Array.isArray(value) ? (value[0] ?? "") : value;
-        }
-
-        await ResourceRegistry.validateTemplateParams(template, params, options);
-
-        try {
-          const raw = await template.read(params, ResourceRegistry.buildResourceContext(extra));
-
-          // Construct URI from template for the response
-          const uri = template.uriTemplate.replace(/\{(\w+)\}/g, (_, key) => params[key] ?? `{${key}}`);
-
-          return ResourceRegistry.emitResourceContents(uri, raw, template.mimeType, resultScrubber);
-        } catch (error) {
-          const msg = errorMessage(error);
-          logger.error(SdkBindingMessages.TEMPLATE_READ_ERROR, template.uriTemplate, msg);
-          throw scrubThrownError(error, resultScrubber);
-        }
+    return runBoundOperation({
+      spanName: "mcp.resource.read",
+      metricName: `resource:${template.uriTemplate}`,
+      attributes: {
+        [MCP_ATTRIBUTES.RESOURCE_TEMPLATE]: template.uriTemplate,
+        [MCP_ATTRIBUTES.OPERATION]: "resource_read",
       },
-      { kind: SpanKind.SERVER },
-    );
+      request: extra,
+      run: async () => {
+        logger.trace(SdkBindingMessages.TEMPLATE_READING, template.uriTemplate, variables);
+        const raw = await template.read(params, ResourceRegistry.buildResourceContext(extra));
+
+        // Construct URI from template for the response
+        const uri = template.uriTemplate.replace(/\{(\w+)\}/g, (_, key) => params[key] ?? `{${key}}`);
+
+        return ResourceRegistry.emitResourceContents(uri, raw, template.mimeType, resultScrubber);
+      },
+      toError: (error) => {
+        logOperationFailure(logger, SdkBindingMessages.TEMPLATE_READ_ERROR, template.uriTemplate, error);
+        return scrubThrownError(error, resultScrubber);
+      },
+    });
   }
 
   /** Validates params against the template's Zod schema if provided (DD JSDoc contract). */
@@ -490,7 +474,7 @@ export class ResourceRegistry implements ResourceProvider {
     }
   }
 
-  private static buildResourceContext(extra: SdkResourceExtra): ResourceContext {
+  private static buildResourceContext(extra: ScopeCheckRequest): ResourceContext {
     return {
       ...(extra.sessionId !== undefined && { sessionId: extra.sessionId }),
       ...(extra.authInfo && { authInfo: extra.authInfo }),
@@ -591,15 +575,7 @@ export class ResourceRegistry implements ResourceProvider {
     const callbacks: Record<string, (value: string) => string[] | Promise<string[]>> = {};
 
     for (const variable of variables) {
-      callbacks[variable] = async (value: string) => {
-        try {
-          const result = await complete(variable, value);
-          return result.values;
-        } catch (error) {
-          logger.warn("Completion callback failed for variable '%s': %s", variable, errorMessage(error));
-          return [];
-        }
-      };
+      callbacks[variable] = safeComplete(complete, variable, logger);
     }
 
     return callbacks;

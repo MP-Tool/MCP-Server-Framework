@@ -198,6 +198,7 @@ here when you upgrade from 1.2.
   Metadata names the endpoint that was asked for. With auth on, a public plain-HTTP issuer is flagged at start.
 - Task tools get the same context as regular tools: `ctx.auth`, `getCurrentToolContext()`, logs forwarded to the client. `elicitConfirmation` works in them.
 - A task tool's client requests (elicitation, sampling, roots) reach the client once the task runs in the background: through the SDK's task queue and `tasks/result`, with the task in `input_required` meanwhile. They used to go to the GET stream, and without one they were lost. In JSON response mode, and for `optional` tools the SDK polls itself, they go the direct way.
+- Scope-filtered lists follow the call: without auth and without `anonymousScopes` (stdio) a scoped capability stays listed, as it can be called.
 
 ### Changed
 
@@ -218,6 +219,7 @@ here when you upgrade from 1.2.
   behind them follow below.
 - The login page names a private-use redirect by its scheme, instead of hiding the notice or showing `claude.ai` for
   `claude://claude.ai/cb`, and warns about it like a loopback address: any local app can claim such a scheme.
+- Prompts and resource reads appear in the request metrics as `prompt:<name>` and `resource:<uri or template>`, and every capability's span carries the request and session id. A failed operation logs a caller's mistake as a warning and everything else as an error.
 
 ### Internal
 
@@ -262,6 +264,7 @@ here when you upgrade from 1.2.
 - Every refusal and failure of the HTTP layer answers through `sendJsonRpcError`: a JSON-RPC error with `id: null`, whichever route refuses. Legacy SSE message errors and the global handler no longer answer with their own shapes.
 - Both HTTP session handlers share one setup: `refuseWhenFull`, `registerSession`, `findOwnSession`, `closeSession`, `abandonSession` in `transport/session-wiring.ts`. A session that the limits refuse or that fails to connect now also releases its MCP session. Session ownership compares principals through `authIdentityKey`.
 - Tools and task tools build their context through `registry/request-context.ts`.
+- Every capability's request runs through `runBoundOperation`, with `checkScopes` and `safeComplete` in place of per-registry copies. `registerFromFactory` lives in `BaseRegistry`.
 
 ### Dependencies
 

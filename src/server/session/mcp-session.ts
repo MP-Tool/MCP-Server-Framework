@@ -40,7 +40,8 @@ import {
   TaskToolRegistry,
 } from "../../mcp/capabilities/registry/index.js";
 import { createScrubbingTaskStore } from "../../mcp/capabilities/registry/result-scrub.js";
-import { hasAllRequiredScopes } from "../../mcp/capabilities/registry/scope-enforcement.js";
+import { isPermitted } from "../../mcp/capabilities/registry/scope-enforcement.js";
+import type { SdkAuthInfo } from "../../mcp/capabilities/registry/scope-enforcement.js";
 import { logger as frameworkLogger } from "../../logger/index.js";
 import type { SecretScrubber } from "../../logger/index.js";
 import type { LogNotificationHandler, McpLogLevel } from "../../logger/core/index.js";
@@ -528,7 +529,7 @@ export class McpSession implements LogNotificationHandler {
     // break on an SDK version bump. If the field is absent or renamed, list filtering silently
     // degrades to a no-op: scoped tools/resources/prompts become VISIBLE in the `*/list`
     // responses regardless of token scopes. This is a **visibility-only** degradation — call-time
-    // scope enforcement is independent (`enforceScopeOrThrow` on every tool call, resource read,
+    // scope enforcement is independent (`checkScopes` on every tool call, resource read,
     // and prompt get), so an unauthorized capability still cannot be invoked.
     //
     // Long-term fix: request a public list-handler override API from the SDK maintainers.
@@ -547,13 +548,7 @@ export class McpSession implements LogNotificationHandler {
 
     const handlers = rawHandlers as Map<string, (...args: unknown[]) => Promise<Record<string, unknown>>>;
 
-    // Anonymous requests (no authInfo) fall back to the granted anonymous scope set,
-    // so the same visibility rules gate them; `undefined` → `[]` (nothing scoped visible).
     const anonymousScopes = this.options.anonymousScopes;
-    const getTokenScopes = (extra: Record<string, unknown>): readonly string[] => {
-      const authInfo = extra.authInfo as { scopes?: readonly string[] } | undefined;
-      return authInfo?.scopes ?? anonymousScopes ?? [];
-    };
 
     // One generic wrapper for all four list methods — they differ only in the
     // result key, the identifying item field, and the scope lookup map.
@@ -568,13 +563,14 @@ export class McpSession implements LogNotificationHandler {
       if (!original) return;
       handlers.set(method, async (request: unknown, extra: unknown) => {
         const result = await original(request, extra);
-        const tokenScopes = getTokenScopes(extra as Record<string, unknown>);
+        // @sdk-constraint — the handler map is untyped; this is the SDK's `extra`
+        const authInfo = (extra as { authInfo?: SdkAuthInfo }).authInfo;
         const items = (result[resultKey] ?? []) as Array<Record<string, string>>;
         return {
           ...result,
           [resultKey]: items.filter((item) => {
             const required = scopeMap.get(item[itemKey] ?? "");
-            return !required || hasAllRequiredScopes(required, tokenScopes);
+            return !required || isPermitted(required, authInfo, anonymousScopes);
           }),
         };
       });
