@@ -15,7 +15,7 @@ import type { OAuthClientInformationFull } from "@modelcontextprotocol/sdk/share
 import { InvalidGrantError, InvalidTargetError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import { authorizationResponseIssuer } from "./http.js";
 import { authorizationRequestOf, type AuthorizationRequest } from "./sign-in.js";
-import { BoundedMap } from "./state.js";
+import { BoundedMap } from "../../../utils/bounded-map.js";
 import type { RevalidatePrincipal } from "./token-store.js";
 
 /** What an authorization code stands for: the request it answers and who signed in. */

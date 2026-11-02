@@ -1,8 +1,8 @@
 /**
  * Bounded Map — generic Map with FIFO eviction on capacity overflow plus opt-in TTL sweeps.
  *
- * Used by the OAuth provider core and the streamable-HTTP event store to hold in-memory
- * state with bounded-memory guarantees.
+ * Holds in-memory state with bounded-memory guarantees, in the OAuth provider, the event
+ * store and the OIDC discovery cache.
  *
  * ## Why this isn't the framework's only bounded collection
  *
@@ -15,12 +15,10 @@
  *   recency) + `onDispose` on every removal path. For entries that own resources.
  * - **`InMemorySessionStore`** (`server/session/in-memory-store`) — *rejects* new entries at
  *   capacity rather than evicting an existing session (a live session must not be dropped).
- * - **OIDC discovery cache** (`server/auth/oauth/discovery`) — TTL checked lazily on read,
- *   no background sweep, tiny fixed key space.
  *
  * When adding bounded state, pick the closest of these rather than hand-rolling a fifth.
  *
- * @module server/auth/oauth/state
+ * @module utils/bounded-map
  */
 
 /**
@@ -51,6 +49,28 @@ export class BoundedMap<K, V> {
       }
     }
     this.inner.set(key, value);
+  }
+
+  /**
+   * Removes every entry the predicate selects, each reported to `onEvict` like a capacity eviction.
+   *
+   * @returns Number of entries evicted
+   */
+  evictWhere(predicate: (key: K, value: V) => boolean): number {
+    let count = 0;
+    for (const [key, value] of this.inner) {
+      if (predicate(key, value)) {
+        this.inner.delete(key);
+        this.onEvict?.(key, value);
+        count++;
+      }
+    }
+    return count;
+  }
+
+  /** Removes everything. Not reported to `onEvict`: nothing was evicted to make room. */
+  clear(): void {
+    this.inner.clear();
   }
 
   get(key: K): V | undefined {

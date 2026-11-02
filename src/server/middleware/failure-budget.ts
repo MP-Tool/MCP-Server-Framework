@@ -13,7 +13,7 @@
  * @module server/middleware/failure-budget
  */
 
-import { BoundedMap } from "../auth/oauth/state.js";
+import { BoundedMap } from "../../utils/bounded-map.js";
 
 // ============================================================================
 // Types

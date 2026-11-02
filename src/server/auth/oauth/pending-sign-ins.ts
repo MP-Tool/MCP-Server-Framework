@@ -10,7 +10,7 @@ import type { LocalLoginForm, LoginMethodDescriptor, LoginPageRenderer, Selectab
 import type { AuthorizationCodes } from "./authorization-codes.js";
 import { describeRedirectTarget, returnsToDevice } from "./http.js";
 import type { LoginTransaction, PendingSignIns } from "./sign-in.js";
-import { BoundedMap } from "./state.js";
+import { BoundedMap } from "../../../utils/bounded-map.js";
 
 /**
  * @param options.maxPending - How many sign-ins may be pending at once

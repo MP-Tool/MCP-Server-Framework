@@ -20,6 +20,7 @@
 
 import { isIP } from "node:net";
 import { logger as baseLogger } from "../../../logger/index.js";
+import { BoundedMap } from "../../../utils/bounded-map.js";
 import { isLocalHost, stripTrailingSlashes } from "../../../utils/string-helpers.js";
 import { isSpecialUseAddress } from "./public-fetch.js";
 import { assertJsonContentType, INSECURE_ISSUER_ENV, insecureHttpAllowed, OAUTH_FETCH_TIMEOUT_MS } from "./http.js";
@@ -134,7 +135,7 @@ interface CacheEntry {
 // Cache
 // ============================================================================
 
-const discoveryCache = new Map<string, CacheEntry>();
+const discoveryCache = new BoundedMap<string, CacheEntry>(MAX_DISCOVERY_CACHE_SIZE);
 
 // ============================================================================
 // SSRF Protection
@@ -423,12 +424,6 @@ export async function getOidcDiscovery(
   }
 
   const document = await fetchOidcDiscovery(normalizedIssuer, options);
-
-  // Evict oldest entry if cache is full
-  if (discoveryCache.size >= MAX_DISCOVERY_CACHE_SIZE && !discoveryCache.has(normalizedIssuer)) {
-    const oldestKey = discoveryCache.keys().next().value;
-    if (oldestKey !== undefined) discoveryCache.delete(oldestKey);
-  }
 
   discoveryCache.set(normalizedIssuer, { document, fetchedAt: Date.now() });
   return document;

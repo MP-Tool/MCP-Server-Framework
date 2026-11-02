@@ -37,7 +37,7 @@ import {
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import type { SenderConstrainedAuthInfo } from "./dpop.js";
 import { randomUrlSafe, sha256Base64Url } from "./oidc-client.js";
-import { BoundedMap } from "./state.js";
+import { BoundedMap } from "../../../utils/bounded-map.js";
 
 // ============================================================================
 // Constants

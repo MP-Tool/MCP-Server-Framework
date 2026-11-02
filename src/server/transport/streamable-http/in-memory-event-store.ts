@@ -19,7 +19,7 @@
 import { randomUUID } from "node:crypto";
 import type { EventStore, EventId, StreamId } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
-import { BoundedMap } from "../../auth/oauth/state.js";
+import { BoundedMap } from "../../../utils/bounded-map.js";
 
 const EVICTION_INTERVAL_MS = 60_000;
 
@@ -103,14 +103,12 @@ export function createInMemoryEventStore(options?: InMemoryEventStoreOptions): I
   const ttlMs = options?.ttlMs ?? DEFAULT_TTL_MS;
   const maxBytes = options?.maxBytes ?? DEFAULT_MAX_BYTES;
 
-  // Flat eventId -> streamId index, kept in sync with `streams` by every eviction path —
-  // both the capacity-triggered ones (via onEvict below) and the TTL sweep (which must
-  // scrub it manually; see the comment on the sweep for why).
+  // Flat eventId -> streamId index, kept in sync with `streams` by onEvict below.
   const eventIndex = new Map<EventId, StreamId>();
 
   let totalBytes = 0;
 
-  /** Removes every event of an evicted stream from `eventIndex`. Shared by both eviction paths. */
+  /** Removes every event of an evicted stream from `eventIndex`. */
   function scrubStream(_streamId: StreamId, record: StreamRecord): void {
     for (const [eventId] of record.events.entries()) {
       eventIndex.delete(eventId);
@@ -153,14 +151,7 @@ export function createInMemoryEventStore(options?: InMemoryEventStoreOptions): I
   if (ttlMs > 0) {
     evictionTimer = setInterval(() => {
       const now = Date.now();
-      for (const [streamId, record] of streams.entries()) {
-        if (now - record.lastEventAt > ttlMs) {
-          // BoundedMap.delete() does NOT invoke onEvict (only set()'s capacity path does) —
-          // scrub the flat index manually here, reusing the same helper as that path.
-          streams.delete(streamId);
-          scrubStream(streamId, record);
-        }
-      }
+      streams.evictWhere((_streamId, record) => now - record.lastEventAt > ttlMs);
     }, EVICTION_INTERVAL_MS);
     evictionTimer.unref();
   }
@@ -202,21 +193,7 @@ export function createInMemoryEventStore(options?: InMemoryEventStoreOptions): I
     },
 
     evictStreams(predicate: (streamId: StreamId) => boolean): number {
-      let count = 0;
-      // Materialize first — deleting while iterating a live Map iterator is legal but
-      // subtle; the stream count is capped at maxStreams, so this stays cheap.
-      const matches: Array<[StreamId, StreamRecord]> = [];
-      for (const [streamId, record] of streams.entries()) {
-        if (predicate(streamId)) matches.push([streamId, record]);
-      }
-      for (const [streamId, record] of matches) {
-        // BoundedMap.delete() does NOT invoke onEvict — scrub the flat index manually,
-        // same as the TTL sweep above.
-        streams.delete(streamId);
-        scrubStream(streamId, record);
-        count++;
-      }
-      return count;
+      return streams.evictWhere((streamId) => predicate(streamId));
     },
 
     async replayEventsAfter(

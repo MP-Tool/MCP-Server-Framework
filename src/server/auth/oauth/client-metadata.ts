@@ -31,7 +31,7 @@ import { logAuditEvent } from "../../../logger/audit/index.js";
 import { publicKeysOf, type PublicJwk } from "./client-keys.js";
 import { parseClientRedirectUri } from "./http.js";
 import { fetchPublicJson, type FetchedJson } from "./public-fetch.js";
-import { BoundedMap } from "./state.js";
+import { BoundedMap } from "../../../utils/bounded-map.js";
 import { errorMessage } from "../../../utils/error-helpers.js";
 
 const logger = baseLogger.child({ component: "oauth-client-metadata" });

@@ -255,6 +255,8 @@ here when you upgrade from 1.2.
   sign-ins and the credential login are modules of their own.
 - A thrown value becomes text through one function, `errorMessage()`, instead of 50 inline copies. Some log lines lose the `Error:`
   prefix the bare `String(err)` left there.
+- `BoundedMap` moved to `utils/`, so the transport no longer imports from `auth/`. The OIDC discovery cache and the event store use it
+  instead of their own capacity and sweep code.
 
 ### Dependencies
 

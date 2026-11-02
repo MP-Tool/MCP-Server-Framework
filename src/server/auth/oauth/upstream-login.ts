@@ -33,7 +33,7 @@ import {
   SIGN_IN_UNKNOWN_TEXT,
   type PendingSignIns,
 } from "./sign-in.js";
-import { BoundedMap } from "./state.js";
+import { BoundedMap } from "../../../utils/bounded-map.js";
 import { LoginDeniedError } from "./types.js";
 import type { ProviderConnection, ResolvedProvider, UpstreamLogin, UpstreamLoginConfig } from "./types.js";
 import { errorMessage } from "../../../utils/error-helpers.js";
