@@ -18,6 +18,12 @@ here when you upgrade from 1.2.
   Consumers with a text-only branch no longer compile: that branch never worked. New types:
   `StructuredToolResult`, `ToolErrorResult`, `ToolResultFor`.
 
+### Added
+
+- Building blocks for the authorization server: HTTP Basic parsing and client refusals, PEM/JWK key checks, a replay cache
+  that refuses rather than forgets, an SSRF-safe JSON fetch, and a failure budget that locks out only repeated bad
+  credentials.
+
 ### Security
 
 - **Compressed request bodies are rejected (Node2Shell, CVE-2026-111497)**: the body parsers
