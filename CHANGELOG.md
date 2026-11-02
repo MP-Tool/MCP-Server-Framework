@@ -31,6 +31,7 @@ here when you upgrade from 1.2.
   be Zod 4: use the framework's `z` export, and see the [Zod 4 migration guide](https://zod.dev/v4/changelog). `z.ZodTypeAny` becomes
   `z.ZodType`, `z.AnyZodObject` becomes `z.ZodObject`, and validation messages read differently. Tool input schemas no longer
   say `additionalProperties: false`; extra arguments are still dropped. Use `z.strictObject()` to announce that.
+- **`FrameworkErrorFactory` is gone**: every entry forwarded 1:1 to a static on an error class, so there were two ways to do everything. Call the class directly: `FrameworkErrorFactory.validation.fieldRequired("x")` becomes `ValidationError.fieldRequired("x")`, likewise `.mcp` → `McpProtocolError`, `.session` → `SessionError`, `.transport` → `TransportError`, `.configuration` → `ConfigurationError`, `.operation` → `OperationError`, `.cancellation` → `OperationCancelledError`, `.internal` → `InternalError`, `.registry` → `RegistryError`, `.auth` → `AuthenticationError` / `AuthorizationError`. The `.custom` entries become `new <Class>(message, options)`. `FrameworkErrorFactory.isAppError` is `AppError.isAppError`; `FrameworkErrorFactory.normalize` and `InternalError.wrap` are `AppError.wrap`, which keeps an existing `AppError` and wraps anything else. The type `FrameworkErrorFactoryType` is gone with it.
 
 ### Added
 

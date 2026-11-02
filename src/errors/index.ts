@@ -9,21 +9,16 @@
  *
  * @example
  * ```typescript
- * import {
- *   FrameworkErrorFactory,
- *   AppError,
- *   ValidationError,
- *   ErrorCodes,
- * } from './errors/index.js';
+ * import { AppError, ValidationError, ErrorCodes } from './errors/index.js';
  *
- * // Using the factory
- * throw FrameworkErrorFactory.validation.fieldRequired('name');
+ * // A named failure
+ * throw ValidationError.fieldRequired('name');
  *
- * // Using classes directly
+ * // A failure of your own
  * throw new ValidationError('Invalid input', { field: 'email' });
  *
  * // Checking error types
- * if (FrameworkErrorFactory.isAppError(error)) {
+ * if (AppError.isAppError(error)) {
  *   console.log(error.code, error.statusCode);
  * }
  * ```
@@ -86,9 +81,3 @@ export {
   AuthenticationError,
   AuthorizationError,
 } from "./categories/index.js";
-
-// ─────────────────────────────────────────────────────────────────────────
-// Factory
-// ─────────────────────────────────────────────────────────────────────────
-
-export { FrameworkErrorFactory, type FrameworkErrorFactoryType } from "./factory.js";

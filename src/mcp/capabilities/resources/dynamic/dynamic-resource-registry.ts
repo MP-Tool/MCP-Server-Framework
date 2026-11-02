@@ -22,7 +22,7 @@
 
 import { randomBytes } from "node:crypto";
 
-import { FrameworkErrorFactory } from "../../../../errors/index.js";
+import { AuthorizationError, RegistryError, ValidationError } from "../../../../errors/index.js";
 import { logger as baseLogger } from "../../../../logger/index.js";
 import { createSecretScrubber, scrubByMimeType } from "../../../../utils/scrubbing/index.js";
 import type { SecretScrubber, SecretScrubberConfig } from "../../../../utils/scrubbing/index.js";
@@ -172,13 +172,13 @@ export class DynamicResourceRegistry {
    */
   register(options: RegisterDynamicResourceOptions): RegisterDynamicResourceResult {
     if (!options.sessionId) {
-      throw FrameworkErrorFactory.validation.fieldRequired("sessionId");
+      throw ValidationError.fieldRequired("sessionId");
     }
     if (!options.category || !CATEGORY_PATTERN.test(options.category)) {
-      throw FrameworkErrorFactory.validation.fieldInvalid("category", options.category);
+      throw ValidationError.fieldInvalid("category", options.category);
     }
     if (!options.mimeType) {
-      throw FrameworkErrorFactory.validation.fieldRequired("mimeType");
+      throw ValidationError.fieldRequired("mimeType");
     }
 
     this.makeRoom();
@@ -224,7 +224,7 @@ export class DynamicResourceRegistry {
       if (entry) {
         this.entries.delete(uri);
       }
-      throw FrameworkErrorFactory.registry.resourceNotFound(uri);
+      throw RegistryError.resourceNotFound(uri);
     }
 
     if (entry.sessionId !== callerSessionId) {
@@ -234,7 +234,7 @@ export class DynamicResourceRegistry {
         entry.sessionId,
         callerSessionId ?? "<none>",
       );
-      throw FrameworkErrorFactory.auth.forbidden("Cross-session access to dynamic resource is not permitted");
+      throw AuthorizationError.forbidden("Cross-session access to dynamic resource is not permitted");
     }
 
     return { content: entry.content, mimeType: entry.mimeType };

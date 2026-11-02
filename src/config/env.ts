@@ -21,7 +21,7 @@ import {
 import { BYTE_SIZE_REGEX, stripTrailingSlashes } from "../utils/string-helpers.js";
 // Safe direction: `errors/` imports nothing from `config/`, so this cannot recreate the
 // circular-import TDZ crash that once broke startup.
-import { FrameworkErrorFactory } from "../errors/index.js";
+import { ConfigurationError } from "../errors/index.js";
 import { readFileSync, accessSync, constants as fsConstants } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -812,5 +812,5 @@ export function parseFrameworkEnv(envSource: Record<string, string | undefined> 
   // A raw ZodError here escapes as an unhandled rejection during bootstrap and prints a
   // stack trace into node_modules/zod — useless to the operator who mistyped a variable.
   // Every other validation boundary converts first.
-  throw FrameworkErrorFactory.configuration.envValidationFailed(result.error);
+  throw ConfigurationError.envValidationFailed(result.error);
 }

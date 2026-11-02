@@ -21,6 +21,7 @@ import { ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import { ErrorCodes, type ErrorCodeType } from "./error-codes.js";
 import { ErrorCodeToHttpStatus } from "./http.js";
 import type { BaseErrorOptions, SerializedError } from "./types.js";
+import { errorMessage } from "../../utils/error-helpers.js";
 
 // ============================================================================
 // Runtime Environment
@@ -214,14 +215,8 @@ export class AppError extends Error {
       return error;
     }
 
-    if (error instanceof Error) {
-      return new AppError(error.message || defaultMessage, {
-        cause: error,
-        code: ErrorCodes.INTERNAL_ERROR,
-      });
-    }
-
-    return new AppError(String(error) || defaultMessage, {
+    return new AppError(errorMessage(error) || defaultMessage, {
+      ...(error instanceof Error && { cause: error }),
       code: ErrorCodes.INTERNAL_ERROR,
     });
   }

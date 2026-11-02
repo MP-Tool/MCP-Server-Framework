@@ -69,7 +69,7 @@ That said: this software is provided **as-is, without warranty of any kind**. Se
 ### 🧩 Error System
 
 - **Typed Error Hierarchy** — `AppError` base with categories: MCP, Session, Transport, Auth, Validation, Configuration, Operation, System.
-- **`FrameworkErrorFactory`** — Single import for all error types with unique IDs, HTTP/JSON-RPC code mappings, recovery hints, and cause chains.
+- **Factory methods on each error class** — Single import for all error types with unique IDs, HTTP/JSON-RPC code mappings, recovery hints, and cause chains.
 
 ## Quick Start
 
@@ -273,12 +273,12 @@ For advanced use cases, internal modules are available via subpath imports:
 | `mcp-server-framework/logger` | Logger configuration, child loggers, `SecretScrubber` |
 | `mcp-server-framework/session` | Session internals, `SessionStore` interface |
 | `mcp-server-framework/telemetry` | OpenTelemetry tracing & metrics |
-| `mcp-server-framework/errors` | Error classes & `FrameworkErrorFactory` |
+| `mcp-server-framework/errors` | Error classes |
 | `mcp-server-framework/http` | Express app, HTTP/HTTPS server (lazy-loaded) |
 | `mcp-server-framework/config` | Config cache, env schema, Zod helpers |
 
 ```typescript
-import { FrameworkErrorFactory } from 'mcp-server-framework/errors';
+import { ValidationError } from 'mcp-server-framework/errors';
 import { withSpan } from 'mcp-server-framework/telemetry';
 import { SecretScrubber } from 'mcp-server-framework/logger';
 import type { SessionStore } from 'mcp-server-framework/session';
@@ -424,11 +424,11 @@ Health (`/health`) and metrics (`/metrics`) endpoints remain unauthenticated for
 All framework errors extend `AppError` with structured metadata:
 
 ```typescript
-import { FrameworkErrorFactory } from 'mcp-server-framework/errors';
+import { McpProtocolError, SessionError, ValidationError } from 'mcp-server-framework/errors';
 
-throw FrameworkErrorFactory.mcp.invalidRequest('Missing required parameter');
-throw FrameworkErrorFactory.session.expired('sess-abc123');
-throw FrameworkErrorFactory.validation.fieldRequired('name');
+throw McpProtocolError.invalidRequest('Missing required parameter');
+throw SessionError.sessionExpired('sess-abc123');
+throw ValidationError.fieldRequired('name');
 ```
 
 Each error includes: unique `errorId` (UUID), `code`, `statusCode` (HTTP), `mcpCode` (JSON-RPC),

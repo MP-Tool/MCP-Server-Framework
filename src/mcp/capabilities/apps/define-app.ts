@@ -21,7 +21,7 @@ import { defineTool } from "../tools/index.js";
 import { defineResource } from "../resources/index.js";
 import { globalToolRegistry } from "../registry/index.js";
 import { validateDefinitionBase, validateZodSchema, validateFunction } from "../../../utils/index.js";
-import { FrameworkErrorFactory } from "../../../errors/index.js";
+import { ValidationError } from "../../../errors/index.js";
 
 // ============================================================================
 // Factory Function
@@ -87,11 +87,11 @@ export function defineApp<TInput extends z.ZodType>(definition: AppDefinition<TI
 
   // Validate URI scheme — MCP Inspector and clients require 'ui://' prefix
   if (!resource.uri.startsWith("ui://")) {
-    throw FrameworkErrorFactory.validation.custom(
+    throw new ValidationError(
       `Invalid app resource URI "${resource.uri}" for app "${definition.name}": ` +
         `URI must use the "ui://" scheme (e.g., "ui://${definition.name}"). ` +
         `MCP clients require this prefix to identify app resources.`,
-      "resource.uri",
+      { field: "resource.uri" },
     );
   }
 

@@ -11,7 +11,6 @@
 import { ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import { AppError, ErrorCodes, JsonRpcErrorCode } from "../core/index.js";
 import type { BaseErrorOptions } from "../core/index.js";
-import { errorMessage } from "../../utils/error-helpers.js";
 
 // ============================================================================
 // Internal Error
@@ -48,21 +47,6 @@ export class InternalError extends AppError {
   // ─────────────────────────────────────────────────────────────────────────
   // Factory Methods
   // ─────────────────────────────────────────────────────────────────────────
-
-  /**
-   * Wrap an unknown error in an InternalError.
-   */
-  static wrap(error: unknown, context?: string): InternalError {
-    const message = context
-      ? `${context}: ${errorMessage(error)}`
-      : error instanceof Error
-        ? error.message
-        : String(error);
-
-    return new InternalError(message, {
-      cause: error instanceof Error ? error : undefined,
-    });
-  }
 
   /**
    * Create an InternalError for an unexpected state.

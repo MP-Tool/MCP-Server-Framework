@@ -31,7 +31,7 @@
  * import { SessionManagerImpl } from 'mcp-server-framework/session';
  * import { startHttpTransport, createExpressApp } from 'mcp-server-framework/http';
  * import { withSpan, MCP_ATTRIBUTES } from 'mcp-server-framework/telemetry';
- * import { FrameworkErrorFactory } from 'mcp-server-framework/errors';
+ * import { ValidationError } from 'mcp-server-framework/errors';
  * import { Logger } from 'mcp-server-framework/logger';
  * import { getFrameworkConfig } from 'mcp-server-framework/config';
  * ```
@@ -339,7 +339,6 @@ export {
   OperationCancelledError,
   AuthenticationError,
   AuthorizationError,
-  FrameworkErrorFactory,
 } from "./errors/index.js";
 
 export type {
@@ -348,7 +347,6 @@ export type {
   ValidationErrorOptions,
   ValidationIssue,
   SerializedError,
-  FrameworkErrorFactoryType,
 } from "./errors/index.js";
 
 // ═══════════════════════════════════════════════════════════════════════════════
