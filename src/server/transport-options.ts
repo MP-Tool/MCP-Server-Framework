@@ -38,7 +38,7 @@ export interface BaseHttpTransportOptions {
   /** Host to bind to (default: '127.0.0.1' or MCP_BIND_HOST env) */
   host?: string;
 
-  /** Enable legacy SSE transport for backwards compatibility */
+  /** Enable legacy SSE transport for backwards compatibility. Stays off in stateless mode. */
   legacySseEnabled?: boolean;
 
   /** Rate limiting: max requests per window */

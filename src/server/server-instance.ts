@@ -69,8 +69,7 @@ const RuntimeLogMessages = {
     "Stateless mode active — sessions are per-request. Per-request features (progress, logging, abort) work normally. Cross-request features (cancellation, sampling, elicitation, roots, GET SSE) are unavailable by design.",
   STATELESS_EVENT_STORE_IGNORED:
     "eventStore is set but has no effect in stateless mode — events are not persisted without sessions.",
-  STATELESS_SSE_IGNORED:
-    "legacySseEnabled is set but has no effect in stateless mode — SSE requires persistent sessions.",
+  STATELESS_SSE_IGNORED: "Legacy SSE is enabled but stays off in stateless mode: it needs persistent sessions.",
   // Partial cleanup
   PARTIAL_CLEANUP: "Cleaning up partially initialized resources after start failure",
   // Auth
@@ -275,7 +274,7 @@ export class McpServerInstance implements ServerInstance {
         if (this.options.transport.eventStore) {
           logger.warn(RuntimeLogMessages.STATELESS_EVENT_STORE_IGNORED);
         }
-        if (this.options.transport.legacySseEnabled) {
+        if (getFrameworkConfig().MCP_LEGACY_SSE_ENABLED) {
           logger.warn(RuntimeLogMessages.STATELESS_SSE_IGNORED);
         }
       }

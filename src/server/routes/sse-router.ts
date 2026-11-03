@@ -37,12 +37,14 @@ const LogMessages = {
 /**
  * Check if legacy SSE transport is enabled.
  *
- * Reads from the cached framework config (`MCP_LEGACY_SSE_ENABLED`).
+ * Reads from the cached framework config (`MCP_LEGACY_SSE_ENABLED`). Stateless mode turns it off:
+ * an SSE stream needs a session, and stateless mode has none.
  *
  * @returns true if SSE transport is enabled
  */
 export function isSseEnabled(): boolean {
-  return getFrameworkConfig().MCP_LEGACY_SSE_ENABLED;
+  const config = getFrameworkConfig();
+  return config.MCP_LEGACY_SSE_ENABLED && !config.MCP_STATELESS;
 }
 
 /**
@@ -71,17 +73,14 @@ export function getSseSessionCount(sessionManager: SessionManager): number {
  */
 export function createSseRouter(sessionFactory: SessionFactory, sessionManager: SessionManager): Router {
   const router = Router();
-  const config = getFrameworkConfig();
 
-  if (!config.MCP_LEGACY_SSE_ENABLED) {
+  if (!isSseEnabled()) {
     // Return router with endpoints that indicate feature is disabled
+    const message = getFrameworkConfig().MCP_STATELESS
+      ? TransportErrorMessage.SSE_STATELESS
+      : TransportErrorMessage.SSE_DISABLED;
     const disabledHandler = (_req: Request, res: Response) => {
-      sendJsonRpcError(
-        res,
-        HttpStatus.NOT_IMPLEMENTED,
-        JsonRpcErrorCode.SERVER_ERROR,
-        TransportErrorMessage.SSE_DISABLED,
-      );
+      sendJsonRpcError(res, HttpStatus.NOT_IMPLEMENTED, JsonRpcErrorCode.SERVER_ERROR, message);
     };
     router.get(TRANSPORT_ROUTES.SSE, disabledHandler);
     router.post(TRANSPORT_ROUTES.SSE_MESSAGE, disabledHandler);

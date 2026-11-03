@@ -64,6 +64,7 @@ export const TransportErrorMessage = {
   // Protocol
   UNSUPPORTED_PROTOCOL_VERSION: "Unsupported MCP-Protocol-Version",
   SSE_DISABLED: "SSE transport is disabled. Enable with MCP_LEGACY_SSE_ENABLED=true or use Streamable HTTP transport.",
+  SSE_STATELESS: "SSE transport is not available in stateless mode. Use Streamable HTTP on /mcp.",
   SESSION_ID_QUERY_REQUIRED: "sessionId query parameter required",
 
   // Generic

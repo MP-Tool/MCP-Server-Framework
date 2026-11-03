@@ -209,6 +209,7 @@ here when you upgrade from 1.2.
 - A legacy SSE session id on `/mcp` counts as an unknown session (`404`). It ended in a `500`.
 - A legacy SSE connection whose session cannot be created gets a `500`. It got a `200` and a stream that stayed open with no session behind it.
 - Shutdown lets calls in flight finish (up to 3 seconds) and then closes the sessions. Closing them first cut every call off from its client. New sessions get `503` during shutdown. `TransportHandle` has a new `drain()`, and `SessionManager` has `stopAccepting()` and `isClosing`.
+- Legacy SSE stays off in stateless mode, whichever source sets either value (`MCP_LEGACY_SSE_ENABLED`, config file, `legacySseEnabled`). It used to run anyway while the log said it had no effect. `/sse` answers `501`, and the startup warning now also fires for settings outside the code.
 
 ### Changed
 
