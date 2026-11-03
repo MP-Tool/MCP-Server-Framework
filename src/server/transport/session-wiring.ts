@@ -56,6 +56,16 @@ export function refuseWhenFull(
   logger: Logger,
   pending = 0,
 ): boolean {
+  if (sessionManager.isClosing) {
+    sendJsonRpcError(
+      res,
+      HttpStatus.SERVICE_UNAVAILABLE,
+      JsonRpcErrorCode.SERVER_ERROR,
+      TransportErrorMessage.SHUTTING_DOWN,
+    );
+    return true;
+  }
+
   const { activeCount, maxSessions } = sessionManager.stats;
   if (activeCount + pending < maxSessions && sessionManager.hasCapacityForTransport(transportType)) {
     return false;

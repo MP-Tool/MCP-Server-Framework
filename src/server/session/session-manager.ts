@@ -108,6 +108,9 @@ export interface SessionManager {
   /** Current statistics */
   readonly stats: SessionStats;
 
+  /** Whether shutdown has begun, see {@link stopAccepting}. */
+  readonly isClosing: boolean;
+
   /**
    * Creates and registers a new session.
    *
@@ -140,6 +143,12 @@ export interface SessionManager {
    * @returns true if session was touched
    */
   touch(sessionId: string): boolean;
+
+  /**
+   * Refuses new sessions from now on, for a shutdown. Existing sessions keep working until they
+   * are closed.
+   */
+  stopAccepting(): void;
 
   /**
    * Checks if there's capacity for new sessions.
@@ -311,6 +320,7 @@ export class SessionManagerImpl implements SessionManager {
   private readonly housekeeper: SessionHousekeeper;
   private readonly config: SessionConfig;
   private readonly lifecycle?: SessionLifecycleHooks | undefined;
+  private closing = false;
 
   constructor(config?: SessionConfigInput) {
     const { lifecycle, store, ...configOverrides } = config ?? {};
@@ -396,11 +406,21 @@ export class SessionManagerImpl implements SessionManager {
     return this.store.hasCapacity();
   }
 
+  get isClosing(): boolean {
+    return this.closing;
+  }
+
+  stopAccepting(): void {
+    this.closing = true;
+  }
+
   /**
    * Checks if there's capacity for a specific transport type.
    * Enforces global limit (first-come-first-served) and per-transport caps.
    */
   hasCapacityForTransport(transportType: TransportType): boolean {
+    if (this.closing) return false;
+
     // Global limit check — applies to all transport types
     if (!this.store.hasCapacity()) {
       logger.info(LogMessages.SESSION_CAPACITY_FULL, this.store.size, this.config.maxSessions);

@@ -350,6 +350,11 @@ export class McpServerInstance implements ServerInstance {
       }
     };
 
+    // Drain first: closing a session cuts its calls in flight off from the client.
+    await runShutdownStep("drain", async () => {
+      this.sessionManager?.stopAccepting();
+      await this.transportHandle?.drain();
+    });
     await runShutdownStep("sessions", async () => {
       if (this.sessionManager) {
         await this.sessionManager.closeAll();

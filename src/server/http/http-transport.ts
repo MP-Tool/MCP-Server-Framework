@@ -51,6 +51,44 @@ export interface HttpTransportStartOptions {
 }
 
 // ============================================================================
+// Calls In Flight
+// ============================================================================
+
+/**
+ * Counts the requests a shutdown should wait for. A GET is left out: it is an event stream that
+ * stays open until its session closes, or something too short to matter.
+ */
+function trackCallsInFlight(server: Server): { settled(timeoutMs: number): Promise<void> } {
+  let inFlight = 0;
+  let onSettled: (() => void) | undefined;
+
+  server.on("request", (req, res) => {
+    if (req.method === "GET") return;
+    inFlight++;
+    res.once("close", () => {
+      inFlight--;
+      if (inFlight === 0) onSettled?.();
+    });
+  });
+
+  return {
+    settled: (timeoutMs) =>
+      new Promise((resolve) => {
+        if (inFlight === 0) {
+          resolve();
+          return;
+        }
+        const timer = setTimeout(resolve, timeoutMs);
+        timer.unref();
+        onSettled = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+      }),
+  };
+}
+
+// ============================================================================
 // HTTP Transport Function
 // ============================================================================
 
@@ -93,36 +131,43 @@ export async function startHttpTransport(
     server = await startHttpServer(app, serverOptions);
   }
 
-  return {
-    async shutdown(): Promise<void> {
-      // Graceful drain (Node ≥18.2):
-      //   1. server.close() stops accepting new connections and resolves once all active
-      //      requests have finished.
-      //   2. closeIdleConnections() immediately drops keep-alive sockets with no in-flight
-      //      request — otherwise close() would block waiting for them to time out.
-      //   3. A bounded grace timer then force-closes any still-active sockets, so a slow or
-      //      stuck in-flight request cannot hang shutdown indefinitely.
-      // This gives in-flight POSTs a short window to complete instead of the previous
-      // unconditional closeAllConnections() that aborted them immediately. SSE streams are
-      // already closed upstream by sessionManager.closeAll() before this runs.
-      const closed = new Promise<void>((resolve, reject) => {
-        server.close((err) => {
-          if (err) {
-            logger.error(LogMessages.SHUTDOWN_ERROR, err.message);
-            reject(err);
-          } else {
-            logger.info(LogMessages.SERVER_CLOSED);
-            resolve();
-          }
-        });
-      });
+  const calls = trackCallsInFlight(server);
+  let closed: Promise<void> | undefined;
 
-      server.closeIdleConnections();
+  // server.close() stops accepting new connections and resolves once all active requests have
+  // finished, which an open event stream never does on its own.
+  const stopAccepting = (): Promise<void> => {
+    closed ??= new Promise<void>((resolve, reject) => {
+      server.close((err) => {
+        if (err) {
+          logger.error(LogMessages.SHUTDOWN_ERROR, err.message);
+          reject(err);
+        } else {
+          logger.info(LogMessages.SERVER_CLOSED);
+          resolve();
+        }
+      });
+    });
+    // Keep-alive sockets with no request in flight would otherwise hold close() until they time out.
+    server.closeIdleConnections();
+    return closed;
+  };
+
+  return {
+    async drain(): Promise<void> {
+      // Failures surface in shutdown(), which waits on the same promise.
+      stopAccepting().catch(() => {});
+      await calls.settled(SHUTDOWN_DRAIN_MS);
+    },
+
+    async shutdown(): Promise<void> {
+      // Sessions are closed by now, and with them the event streams. A bounded grace timer then
+      // force-closes what is still open, so a stuck socket cannot hang shutdown indefinitely.
       const forceTimer = setTimeout(() => server.closeAllConnections(), SHUTDOWN_DRAIN_MS);
       forceTimer.unref();
 
       try {
-        await closed;
+        await stopAccepting();
       } finally {
         clearTimeout(forceTimer);
       }

@@ -72,6 +72,10 @@ export async function startStdioTransport(
   logger.debug(LogMessages.CONNECTED);
 
   return {
+    async drain(): Promise<void> {
+      // One client on one pipe: there is nothing to stop accepting.
+    },
+
     async shutdown(): Promise<void> {
       // No transport-level resources to close for stdio.
       // Session cleanup is handled by McpServerInstance.stop().

@@ -54,7 +54,12 @@ export type SessionFactory = () => McpSession;
  * functional interface: start returns a handle, call shutdown to stop.
  */
 export interface TransportHandle {
-  /** Graceful shutdown of the transport */
+  /**
+   * First phase of a shutdown: accept nothing new and let calls in flight finish, within limits.
+   * Sessions still exist during it, so the answers reach their clients.
+   */
+  drain(): Promise<void>;
+  /** Last phase of a shutdown, once the sessions are closed: release everything. */
   shutdown(): Promise<void>;
   /** Get runtime transport information */
   info(): TransportInfo;

@@ -35,6 +35,7 @@ export const TransportErrorMessage = {
   SESSION_NOT_FOUND: "Session not found or expired",
   SESSION_NOT_FOUND_REINIT: "Session has expired. Please re-initialize.",
   TOO_MANY_SESSIONS: "Service unavailable: too many active sessions",
+  SHUTTING_DOWN: "Service unavailable: the server is shutting down",
 
   // Content errors
   MISSING_ACCEPT_HEADER: "Missing Accept header",
