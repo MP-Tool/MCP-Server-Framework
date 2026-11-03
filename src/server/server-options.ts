@@ -133,7 +133,8 @@ export interface SessionConfigOptions {
   /**
    * Session timeout in milliseconds.
    *
-   * Sessions inactive for longer than this value are cleaned up by the
+   * Sessions with no request open (no call running, no event stream) and no new request
+   * for longer than this value are cleaned up by the
    * housekeeper. Lower values create "lightweight" sessions that free
    * resources faster.
    *
@@ -150,24 +151,6 @@ export interface SessionConfigOptions {
    * @default 60_000 (60 seconds)
    */
   readonly cleanupIntervalMs?: number;
-
-  /**
-   * Keep-alive heartbeat interval in milliseconds.
-   *
-   * The housekeeper calls `sendHeartbeat` at this interval on transports that have
-   * it, to detect dead connections. No SDK transport does, so this only applies to
-   * custom ones. Set to `0` to disable heartbeats.
-   *
-   * @default 30_000 (30 seconds)
-   */
-  readonly keepAliveIntervalMs?: number;
-
-  /**
-   * Maximum missed heartbeats before a session is considered stale.
-   *
-   * @default 3
-   */
-  readonly maxMissedHeartbeats?: number;
 
   /**
    * Maximum concurrent sessions across all transports.

@@ -12,8 +12,7 @@
  * ├── state           (lifecycle: created → active → closing → closed)
  * ├── transport       → TransportContext
  * │   ├── type        (http | sse | stdio)
- * │   ├── transport   (MCP SDK transport)
- * │   └── heartbeat   (state tracking)
+ * │   └── transport   (MCP SDK transport)
  * ├── mcpSession      → McpSession
  * │   ├── sdk         (MCP SDK server)
  * │   └── register*() (SDK registration methods)
@@ -22,7 +21,7 @@
  * │   ├── userId?     (authenticated user)
  * │   └── permissions (access scopes)
  * ├── clientInfo      (name, version, remoteAddress)
- * └── metadata        → SessionMetadata (createdAt, lastActivityAt)
+ * └── metadata        → SessionMetadata (createdAt, lastActivityAt, openRequests)
  * ```
  *
  * @module server/session
@@ -32,14 +31,9 @@
 // Transport Context
 // ============================================================================
 
-export type {
-  TransportType,
-  HeartbeatCapableTransport,
-  HeartbeatState,
-  TransportContext,
-} from "../transport/transport-context.js";
+export type { TransportType, TransportContext } from "../transport/transport-context.js";
 
-export { createTransportContext, isHeartbeatCapable } from "../transport/transport-context.js";
+export { createTransportContext } from "../transport/transport-context.js";
 
 // ============================================================================
 // Auth Context (auth/)

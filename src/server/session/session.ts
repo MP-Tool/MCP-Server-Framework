@@ -42,7 +42,6 @@ export type SessionState = (typeof SESSION_STATES)[keyof typeof SESSION_STATES];
 export const SESSION_CLOSE_REASONS = {
   CLIENT_DISCONNECT: "client_disconnect",
   TIMEOUT: "timeout",
-  HEARTBEAT_FAILURE: "heartbeat_failure",
   ERROR: "error",
   SHUTDOWN: "shutdown",
   REPLACED: "replaced",
@@ -92,6 +91,9 @@ export interface SessionMetadata {
 
   /** Last activity timestamp (updated on touch) */
   lastActivityAt: Date;
+
+  /** Requests still open in this session: calls running, event streams. It is not idle meanwhile. */
+  openRequests: number;
 }
 
 // ============================================================================
@@ -109,11 +111,11 @@ export interface SessionMetadata {
  * Session
  * ├── id            (unique identifier)
  * ├── state         (lifecycle: created → active → closing → closed)
- * ├── transport     → TransportContext (type, instance, heartbeat)
+ * ├── transport     → TransportContext (type, instance)
  * ├── mcpSession    → McpSession (SDK server, request manager)
  * ├── auth          → AuthContext (SDK AuthInfo + framework permissions)
  * ├── clientInfo    → ClientInfo (name, version, remoteAddress)
- * └── metadata      → SessionMetadata (createdAt, lastActivityAt)
+ * └── metadata      → SessionMetadata (createdAt, lastActivityAt, openRequests)
  * ```
  */
 export interface Session {
@@ -193,6 +195,7 @@ export function createSession(options: CreateSessionOptions): Session {
     metadata: {
       createdAt: now,
       lastActivityAt: now,
+      openRequests: 0,
     },
   };
 }

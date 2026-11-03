@@ -19,7 +19,14 @@ import type { SessionFactory } from "../types.js";
 import { TRANSPORT_LOG_COMPONENTS } from "../constants.js";
 import { SESSION_CLOSE_REASONS } from "../../session/index.js";
 import type { SessionManager } from "../../session/index.js";
-import { abandonSession, closeSession, findOwnSession, refuseWhenFull, registerSession } from "../session-wiring.js";
+import {
+  abandonSession,
+  closeSession,
+  findOwnSession,
+  holdSessionOpen,
+  refuseWhenFull,
+  registerSession,
+} from "../session-wiring.js";
 import { once } from "../../../utils/once.js";
 import { sendJsonRpcError } from "../json-rpc-response.js";
 import { truncateId } from "../../../utils/string-helpers.js";
@@ -99,6 +106,7 @@ export class SseRequestHandler {
       if (!session) return;
 
       logger.debug(LogMessages.SESSION_CREATED, sessionId);
+      holdSessionOpen(this.sessionManager, session, res);
 
       // transport.onclose and req.on('close') fire independently
       const closeOnce = once(() => {

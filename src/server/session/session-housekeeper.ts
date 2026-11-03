@@ -2,7 +2,7 @@
  * Session Housekeeper
  *
  * Background task manager for session maintenance.
- * Handles periodic cleanup of expired sessions and heartbeat monitoring.
+ * Handles periodic cleanup of expired sessions.
  *
  * Contains NO CRUD logic — session operations are delegated to SessionStore.
  *
@@ -11,7 +11,6 @@
 
 import { logger as baseLogger } from "../../logger/index.js";
 
-import { isHeartbeatCapable } from "../transport/transport-context.js";
 import { SESSION_STATES, SESSION_CLOSE_REASONS } from "./session.js";
 import type { SessionCloseReason } from "./session.js";
 import type { SessionStore } from "./session-store.js";
@@ -36,12 +35,6 @@ export interface HousekeeperConfig {
 
   /** Cleanup interval in milliseconds (0 = disabled) */
   readonly cleanupIntervalMs: number;
-
-  /** Keep-alive interval in milliseconds (0 = disabled) */
-  readonly keepAliveIntervalMs: number;
-
-  /** Max missed heartbeats before disconnect (default: 3) */
-  readonly maxMissedHeartbeats: number;
 }
 
 // ============================================================================
@@ -51,12 +44,10 @@ export interface HousekeeperConfig {
 const LOG_COMPONENT = "session-housekeeper";
 
 const LogMessages = {
-  STARTED: "Housekeeper started (timeout=%dmin, cleanup=%ds, heartbeat=%ds)",
+  STARTED: "Housekeeper started (timeout=%dmin, cleanup=%ds)",
   SESSION_EXPIRED: "Session expired: %s (idle=%dms)",
-  SESSION_HEARTBEAT_FAILED: "Session heartbeat failed: %s (missed=%d)",
   SESSION_CLOSE_ERROR: "Error closing session %s during %s: %s",
   CLEANUP_CYCLE: "Cleanup cycle: expired=%d remaining=%d",
-  HEARTBEAT_CYCLE: "Heartbeat cycle: success=%d failed=%d removed=%d",
   DISPOSED: "Housekeeper disposed",
 } as const;
 
@@ -71,21 +62,17 @@ const logger = baseLogger.child({ component: LOG_COMPONENT });
  *
  * Responsibilities:
  * - Cleanup expired (idle) sessions at regular intervals
- * - Send heartbeats and remove dead connections
  *
- * Timers are configured at construction and use `.unref()` to
+ * The timer is configured at construction and uses `.unref()` to
  * not prevent Node.js process exit.
  *
- * For stdio mode, pass `cleanupIntervalMs: 0` and `keepAliveIntervalMs: 0`
- * to disable all background tasks.
+ * For stdio mode, pass `cleanupIntervalMs: 0` to disable it.
  *
  * @example
  * ```typescript
  * const housekeeper = new SessionHousekeeper(store, {
  *   timeoutMs: 30 * 60_000,
  *   cleanupIntervalMs: 60_000,
- *   keepAliveIntervalMs: 30_000,
- *   maxMissedHeartbeats: 3,
  * });
  *
  * // Later during shutdown:
@@ -95,9 +82,6 @@ const logger = baseLogger.child({ component: LOG_COMPONENT });
 export class SessionHousekeeper {
   /** Cleanup interval timer */
   private cleanupInterval: NodeJS.Timeout | null = null;
-
-  /** Keep-alive interval timer */
-  private keepAliveInterval: NodeJS.Timeout | null = null;
 
   /** Whether the housekeeper is stopped */
   private disposed = false;
@@ -113,7 +97,6 @@ export class SessionHousekeeper {
       LogMessages.STARTED,
       Math.round(this.config.timeoutMs / 60000),
       Math.round(this.config.cleanupIntervalMs / 1000),
-      Math.round(this.config.keepAliveIntervalMs / 1000),
     );
   }
 
@@ -131,10 +114,6 @@ export class SessionHousekeeper {
       clearInterval(this.cleanupInterval);
       this.cleanupInterval = null;
     }
-    if (this.keepAliveInterval) {
-      clearInterval(this.keepAliveInterval);
-      this.keepAliveInterval = null;
-    }
 
     logger.trace(LogMessages.DISPOSED);
   }
@@ -144,11 +123,10 @@ export class SessionHousekeeper {
   // ==========================================================================
 
   /**
-   * Starts cleanup and heartbeat interval timers.
+   * Starts the cleanup interval timer.
    *
-   * Timers are only started when the corresponding interval is > 0.
-   * This allows stdio mode to skip background tasks entirely.
-   * Timers use .unref() to not prevent Node.js process exit.
+   * Only started when the interval is > 0, which allows stdio mode to skip it.
+   * The timer uses .unref() to not prevent Node.js process exit.
    */
   private startTimers(): void {
     if (this.config.cleanupIntervalMs > 0) {
@@ -156,13 +134,6 @@ export class SessionHousekeeper {
         void this.runCleanupCycle();
       }, this.config.cleanupIntervalMs);
       this.cleanupInterval.unref();
-    }
-
-    if (this.config.keepAliveIntervalMs > 0) {
-      this.keepAliveInterval = setInterval(() => {
-        void this.runHeartbeatCycle();
-      }, this.config.keepAliveIntervalMs);
-      this.keepAliveInterval.unref();
     }
   }
 
@@ -173,8 +144,9 @@ export class SessionHousekeeper {
   /**
    * Runs a cleanup cycle to remove expired sessions.
    *
-   * Iterates all sessions and closes those that have been idle
-   * longer than the configured timeout.
+   * Iterates all sessions and closes those that have been idle longer than the configured
+   * timeout. A session with a request open is not idle: a call can run for longer than the
+   * timeout, and a client may do nothing but listen on an event stream.
    */
   private async runCleanupCycle(): Promise<void> {
     if (this.disposed) {
@@ -185,7 +157,7 @@ export class SessionHousekeeper {
     const expiredIds: string[] = [];
 
     this.store.forEach((session) => {
-      if (session.state !== SESSION_STATES.ACTIVE) {
+      if (session.state !== SESSION_STATES.ACTIVE || session.metadata.openRequests > 0) {
         return;
       }
 
@@ -210,84 +182,6 @@ export class SessionHousekeeper {
 
     if (expiredIds.length > 0) {
       logger.trace(LogMessages.CLEANUP_CYCLE, expiredIds.length, this.store.size);
-    }
-  }
-
-  // ==========================================================================
-  // Heartbeat Cycle
-  // ==========================================================================
-
-  /**
-   * Runs a heartbeat cycle to check connection health.
-   *
-   * Sends heartbeats to all sessions with heartbeat-capable transports.
-   * Sessions that exceed the maximum missed heartbeats are closed.
-   *
-   * NOTE: Heartbeat state mutations (missedCount, lastSuccessAt) are synchronous
-   * within the forEach callback — no async gap between read and write.
-   * This is safe in Node.js single-threaded event loop.
-   */
-  private async runHeartbeatCycle(): Promise<void> {
-    if (this.disposed) {
-      return;
-    }
-
-    let successCount = 0;
-    let failedCount = 0;
-    const toRemove: string[] = [];
-
-    this.store.forEach((session) => {
-      if (session.state !== SESSION_STATES.ACTIVE) {
-        return;
-      }
-
-      const transport = session.transport.instance;
-
-      if (!isHeartbeatCapable(transport)) {
-        return;
-      }
-
-      const success = transport.sendHeartbeat();
-
-      if (success) {
-        successCount++;
-        session.metadata.lastActivityAt = new Date();
-        session.transport.heartbeat = {
-          ...session.transport.heartbeat,
-          missedCount: 0,
-          lastSuccessAt: new Date(),
-        };
-      } else {
-        failedCount++;
-        const newMissedCount = session.transport.heartbeat.missedCount + 1;
-        session.transport.heartbeat = {
-          ...session.transport.heartbeat,
-          missedCount: newMissedCount,
-        };
-
-        if (newMissedCount >= this.config.maxMissedHeartbeats) {
-          toRemove.push(session.id);
-          logger.debug(LogMessages.SESSION_HEARTBEAT_FAILED, session.id, newMissedCount);
-        }
-      }
-    });
-
-    const results = await Promise.allSettled(
-      toRemove.map((sessionId) =>
-        Promise.resolve(this.onCloseSession(sessionId, SESSION_CLOSE_REASONS.HEARTBEAT_FAILURE)),
-      ),
-    );
-
-    for (let i = 0; i < results.length; i++) {
-      if (results[i]?.status === "rejected") {
-        // @ts-limitation — TS narrows status to 'rejected' but not the union discriminant on results[i]
-        const reason = (results[i] as PromiseRejectedResult).reason;
-        logger.warn(LogMessages.SESSION_CLOSE_ERROR, toRemove[i], "heartbeat", String(reason));
-      }
-    }
-
-    if (successCount > 0 || failedCount > 0) {
-      logger.trace(LogMessages.HEARTBEAT_CYCLE, successCount, failedCount, toRemove.length);
     }
   }
 }

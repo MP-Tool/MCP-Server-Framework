@@ -32,6 +32,7 @@ here when you upgrade from 1.2.
   `z.ZodType`, `z.AnyZodObject` becomes `z.ZodObject`, and validation messages read differently. Tool input schemas no longer
   say `additionalProperties: false`; extra arguments are still dropped. Use `z.strictObject()` to announce that.
 - **`FrameworkErrorFactory` is gone**: every entry forwarded 1:1 to a static on an error class, so there were two ways to do everything. Call the class directly: `FrameworkErrorFactory.validation.fieldRequired("x")` becomes `ValidationError.fieldRequired("x")`, likewise `.mcp` → `McpProtocolError`, `.session` → `SessionError`, `.transport` → `TransportError`, `.configuration` → `ConfigurationError`, `.operation` → `OperationError`, `.cancellation` → `OperationCancelledError`, `.internal` → `InternalError`, `.registry` → `RegistryError`, `.auth` → `AuthenticationError` / `AuthorizationError`. The `.custom` entries become `new <Class>(message, options)`. `FrameworkErrorFactory.isAppError` is `AppError.isAppError`; `FrameworkErrorFactory.normalize` and `InternalError.wrap` are `AppError.wrap`, which keeps an existing `AppError` and wraps anything else. The type `FrameworkErrorFactoryType` is gone with it.
+- **The heartbeat options are gone**: `session.keepAliveIntervalMs` and `session.maxMissedHeartbeats` did nothing, because no SDK transport has `sendHeartbeat`. Remove them from your options. Also gone: `HeartbeatCapableTransport`, `HeartbeatState`, `isHeartbeatCapable`, `TransportContext.heartbeat`, `SESSION_CLOSE_REASONS.HEARTBEAT_FAILURE` and `SessionStats.heartbeatFailureCount`.
 
 ### Added
 
@@ -210,6 +211,7 @@ here when you upgrade from 1.2.
 - A legacy SSE connection whose session cannot be created gets a `500`. It got a `200` and a stream that stayed open with no session behind it.
 - Shutdown lets calls in flight finish (up to 3 seconds) and then closes the sessions. Closing them first cut every call off from its client. New sessions get `503` during shutdown. `TransportHandle` has a new `drain()`, and `SessionManager` has `stopAccepting()` and `isClosing`.
 - Legacy SSE stays off in stateless mode, whichever source sets either value (`MCP_LEGACY_SSE_ENABLED`, config file, `legacySseEnabled`). It used to run anyway while the log said it had no effect. `/sse` answers `501`, and the startup warning now also fires for settings outside the code.
+- A session no longer expires while a call runs or an event stream is open. Expiry only read when the last request had started, so a long call or a client just listening was cut off after the idle timeout (30 minutes by default). Idle time now counts from the end of the last open request.
 
 ### Changed
 

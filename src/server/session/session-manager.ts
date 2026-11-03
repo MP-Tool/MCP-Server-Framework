@@ -40,12 +40,6 @@ export interface SessionConfig {
   /** Cleanup interval in milliseconds (default: 60 seconds) */
   readonly cleanupIntervalMs: number;
 
-  /** Keep-alive interval in milliseconds (default: 30 seconds) */
-  readonly keepAliveIntervalMs: number;
-
-  /** Max missed heartbeats before disconnect (default: 3) */
-  readonly maxMissedHeartbeats: number;
-
   /** Maximum total concurrent sessions across all transports (default: 200) */
   readonly maxSessions: number;
 
@@ -99,7 +93,7 @@ export type { SessionStats } from "./session-store.js";
  * Interface for managing sessions.
  *
  * Provides unified session lifecycle management for all transport types.
- * Supports heartbeat monitoring, automatic cleanup, and broadcasting.
+ * Supports automatic cleanup and broadcasting.
  */
 export interface SessionManager {
   /** Number of active sessions */
@@ -137,7 +131,6 @@ export interface SessionManager {
 
   /**
    * Updates the last activity time for a session.
-   * Also resets missed heartbeat count.
    *
    * @param sessionId - Session identifier
    * @returns true if session was touched
@@ -237,7 +230,7 @@ export interface SessionManager {
 const LOG_COMPONENT = "session-manager";
 
 const LogMessages = {
-  MANAGER_STARTED: "Session manager started (timeout=%dmin, cleanup=%ds, heartbeat=%ds)",
+  MANAGER_STARTED: "Session manager started (timeout=%dmin, cleanup=%ds)",
   SESSION_CREATED: "Session created: %s type=%s user=%s (active=%d)",
   SESSION_CAPACITY_FULL: "Session capacity reached — rejecting new session (%d/%d)",
   SESSION_CLOSED: "Session closed: %s reason=%s (active=%d)",
@@ -269,8 +262,6 @@ const logger = baseLogger.child({ component: LOG_COMPONENT });
 const SESSION_TIMING_DEFAULTS = {
   TIMEOUT_MS: 1_800_000, // 30 minutes
   CLEANUP_INTERVAL_MS: 60_000, // 1 minute
-  KEEP_ALIVE_INTERVAL_MS: 30_000, // 30 seconds
-  MAX_MISSED_HEARTBEATS: 3,
 } as const;
 
 /**
@@ -285,8 +276,6 @@ function createDefaultConfig(): SessionConfig {
   return {
     timeoutMs: SESSION_TIMING_DEFAULTS.TIMEOUT_MS,
     cleanupIntervalMs: SESSION_TIMING_DEFAULTS.CLEANUP_INTERVAL_MS,
-    keepAliveIntervalMs: SESSION_TIMING_DEFAULTS.KEEP_ALIVE_INTERVAL_MS,
-    maxMissedHeartbeats: SESSION_TIMING_DEFAULTS.MAX_MISSED_HEARTBEATS,
     ...resolveSessionLimits(config),
   };
 }
@@ -300,7 +289,7 @@ function createDefaultConfig(): SessionConfig {
  *
  * Delegates to:
  * - {@link SessionStore} for CRUD operations, queries, and broadcasting
- * - {@link SessionHousekeeper} for background cleanup and heartbeat monitoring
+ * - {@link SessionHousekeeper} for background cleanup
  *
  * @example
  * ```typescript
@@ -310,7 +299,6 @@ function createDefaultConfig(): SessionConfig {
  * // Stdio mode — no background tasks
  * const manager = new SessionManagerImpl({
  *   cleanupIntervalMs: 0,
- *   keepAliveIntervalMs: 0,
  *   maxSessions: 1,
  * });
  * ```
@@ -334,8 +322,6 @@ export class SessionManagerImpl implements SessionManager {
       {
         timeoutMs: this.config.timeoutMs,
         cleanupIntervalMs: this.config.cleanupIntervalMs,
-        keepAliveIntervalMs: this.config.keepAliveIntervalMs,
-        maxMissedHeartbeats: this.config.maxMissedHeartbeats,
       },
       (sessionId, reason) => this.close(sessionId, reason),
     );
@@ -344,7 +330,6 @@ export class SessionManagerImpl implements SessionManager {
       LogMessages.MANAGER_STARTED,
       Math.round(this.config.timeoutMs / 60000),
       Math.round(this.config.cleanupIntervalMs / 1000),
-      Math.round(this.config.keepAliveIntervalMs / 1000),
     );
   }
 

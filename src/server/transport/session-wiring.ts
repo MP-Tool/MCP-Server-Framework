@@ -157,6 +157,18 @@ export function findOwnSession(
 }
 
 /**
+ * Marks a session as in use until a response has ended, so it does not expire under a running call
+ * or an open event stream. Its idle time counts from that end.
+ */
+export function holdSessionOpen(sessionManager: SessionManager, session: Session, res: Response): void {
+  session.metadata.openRequests++;
+  res.once("close", () => {
+    session.metadata.openRequests--;
+    sessionManager.touch(session.id);
+  });
+}
+
+/**
  * Closes a session from a transport callback or an error path. A failing close is logged and
  * never thrown, so it cannot propagate into the callback or replace the caller's own error.
  */

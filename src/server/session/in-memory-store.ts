@@ -74,7 +74,6 @@ export class InMemorySessionStore implements SessionStore {
     totalCreated: 0,
     peakConcurrent: 0,
     timeoutCount: 0,
-    heartbeatFailureCount: 0,
   };
 
   /** Sessions by transport type (for stats) */
@@ -105,7 +104,6 @@ export class InMemorySessionStore implements SessionStore {
       totalCreated: this.statsCounters.totalCreated,
       peakConcurrent: this.statsCounters.peakConcurrent,
       timeoutCount: this.statsCounters.timeoutCount,
-      heartbeatFailureCount: this.statsCounters.heartbeatFailureCount,
       byTransportType: { ...this.byTransportType },
     };
   }
@@ -173,16 +171,11 @@ export class InMemorySessionStore implements SessionStore {
 
   /**
    * Updates the last activity time for a session.
-   * Also resets missed heartbeat count.
    */
   touch(sessionId: string): boolean {
     const session = this.sessions.get(sessionId);
     if (session && session.state === SESSION_STATES.ACTIVE) {
       session.metadata.lastActivityAt = new Date();
-      session.transport.heartbeat = {
-        ...session.transport.heartbeat,
-        missedCount: 0,
-      };
       return true;
     }
     return false;
@@ -218,8 +211,6 @@ export class InMemorySessionStore implements SessionStore {
     // Track close reason in stats
     if (reason === SESSION_CLOSE_REASONS.TIMEOUT) {
       this.statsCounters.timeoutCount++;
-    } else if (reason === SESSION_CLOSE_REASONS.HEARTBEAT_FAILURE) {
-      this.statsCounters.heartbeatFailureCount++;
     }
 
     session.state = SESSION_STATES.CLOSING;

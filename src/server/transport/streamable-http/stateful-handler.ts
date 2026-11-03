@@ -14,8 +14,15 @@ import type { EventStore } from "@modelcontextprotocol/sdk/server/streamableHttp
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 
 import { SESSION_CLOSE_REASONS } from "../../session/index.js";
-import type { SessionManager } from "../../session/index.js";
-import { abandonSession, closeSession, findOwnSession, refuseWhenFull, registerSession } from "../session-wiring.js";
+import type { Session, SessionManager } from "../../session/index.js";
+import {
+  abandonSession,
+  closeSession,
+  findOwnSession,
+  holdSessionOpen,
+  refuseWhenFull,
+  registerSession,
+} from "../session-wiring.js";
 import { once } from "../../../utils/once.js";
 import type { SessionFactory } from "../types.js";
 import { createSessionScopedEventStore } from "./session-scoped-event-store.js";
@@ -47,6 +54,12 @@ const LogMessages = {
   GET_ERROR: "Error handling GET for MCP session %s: %s",
   DELETE_ERROR: "Error handling DELETE for MCP session %s: %s",
 } as const;
+
+/** The SDK transport of a session this handler found by its transport type. */
+function transportOf(session: Session): StreamableHTTPServerTransport {
+  // @transport-downcast — findOwnSession() only returned a session of the "http" transport type
+  return session.transport.instance as StreamableHTTPServerTransport;
+}
 
 /**
  * Stateful request handler — one SDK transport per persistent session.
@@ -91,8 +104,8 @@ export class StatefulHandler implements TransportRequestHandler {
     }
 
     // Existing session → delegate to SDK transport
-    const transport = this.getTransport(sessionId, req);
-    if (!transport) {
+    const session = findOwnSession(this.sessionManager, sessionId, req, "http");
+    if (!session) {
       logger.warn(LogMessages.POST_SESSION_NOT_FOUND, truncateId(sessionId));
       sendJsonRpcError(
         res,
@@ -104,11 +117,12 @@ export class StatefulHandler implements TransportRequestHandler {
     }
 
     this.sessionManager.touch(sessionId);
+    holdSessionOpen(this.sessionManager, session, res);
 
     const method = req.body?.method || "unknown";
     logger.trace(LogMessages.POST_MESSAGE, truncateId(sessionId), method);
 
-    await transport.handleRequest(req, res, req.body);
+    await transportOf(session).handleRequest(req, res, req.body);
   }
 
   async handleGet(req: Request, res: Response): Promise<void> {
@@ -124,8 +138,8 @@ export class StatefulHandler implements TransportRequestHandler {
       return;
     }
 
-    const transport = this.getTransport(sessionId, req);
-    if (!transport) {
+    const session = findOwnSession(this.sessionManager, sessionId, req, "http");
+    if (!session) {
       logger.warn(LogMessages.GET_SESSION_NOT_FOUND, truncateId(sessionId));
       sendJsonRpcError(
         res,
@@ -137,6 +151,7 @@ export class StatefulHandler implements TransportRequestHandler {
     }
 
     this.sessionManager.touch(sessionId);
+    holdSessionOpen(this.sessionManager, session, res);
 
     logger.trace(LogMessages.GET_SSE_OPENED, truncateId(sessionId));
 
@@ -149,7 +164,7 @@ export class StatefulHandler implements TransportRequestHandler {
       // First keepalive fires after 30s, long after SDK has set SSE headers (<1ms).
       const stopKeepalive = startSseKeepalive(res);
       try {
-        await transport.handleRequest(req, res);
+        await transportOf(session).handleRequest(req, res);
       } finally {
         stopKeepalive();
       }
@@ -178,8 +193,8 @@ export class StatefulHandler implements TransportRequestHandler {
       return;
     }
 
-    const transport = this.getTransport(sessionId, req);
-    if (!transport) {
+    const session = findOwnSession(this.sessionManager, sessionId, req, "http");
+    if (!session) {
       sendJsonRpcError(
         res,
         HttpStatus.NOT_FOUND,
@@ -191,7 +206,7 @@ export class StatefulHandler implements TransportRequestHandler {
 
     /* v8 ignore start - SDK DELETE handling */
     try {
-      await transport.handleRequest(req, res);
+      await transportOf(session).handleRequest(req, res);
     } catch (error) {
       logger.error(LogMessages.DELETE_ERROR, sessionId, error);
       sendJsonRpcError(
@@ -292,17 +307,6 @@ export class StatefulHandler implements TransportRequestHandler {
     }
 
     return undefined;
-  }
-
-  /**
-   * Resolves the session's transport for a request — only for the principal that opened the
-   * session. A request from anyone else is answered exactly like an unknown session id.
-   */
-  private getTransport(sessionId: string, req: Request): StreamableHTTPServerTransport | undefined {
-    const session = findOwnSession(this.sessionManager, sessionId, req, "http");
-    if (!session) return undefined;
-    // @transport-downcast — Sessions in this handler are exclusively created with StreamableHTTP transport
-    return session.transport.instance as StreamableHTTPServerTransport;
   }
 
   private injectSessionIdHeader(req: Request, sessionId: string): void {

@@ -10,14 +10,9 @@
 
 import type { McpSession } from "../session/index.js";
 
-export type {
-  TransportType,
-  HeartbeatCapableTransport,
-  HeartbeatState,
-  TransportContext,
-} from "./transport-context.js";
+export type { TransportType, TransportContext } from "./transport-context.js";
 
-export { createTransportContext, isHeartbeatCapable } from "./transport-context.js";
+export { createTransportContext } from "./transport-context.js";
 
 // ============================================================================
 // Transport Lifecycle

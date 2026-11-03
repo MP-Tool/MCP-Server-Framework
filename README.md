@@ -63,7 +63,7 @@ That said: this software is provided **as-is, without warranty of any kind**. Se
 
 - **12-Factor Config** — Five-level cascade: defaults → `.env` → config file (TOML/YAML/JSON) → environment variables → programmatic overrides.
 - **Pluggable Session Store** — `SessionStore` interface with in-memory default. Bring your own Redis, PostgreSQL, or any backend.
-- **Session Lifecycle** — Configurable idle timeouts, heartbeat keep-alive, dead connection cleanup, and max session capacity.
+- **Session Lifecycle** — Configurable idle timeouts that spare running calls and open streams, and max session capacity.
 - **Graceful Shutdown** — SIGINT/SIGTERM handling, session drain, configurable shutdown timeouts.
 
 ### 🧩 Error System

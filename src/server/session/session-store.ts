@@ -36,9 +36,6 @@ export interface SessionStats {
   /** Sessions closed due to timeout */
   readonly timeoutCount: number;
 
-  /** Sessions closed due to heartbeat failure */
-  readonly heartbeatFailureCount: number;
-
   /** Breakdown by transport type */
   readonly byTransportType: Readonly<Record<TransportType, number>>;
 }

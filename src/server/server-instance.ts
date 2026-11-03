@@ -425,7 +425,6 @@ export class McpServerInstance implements ServerInstance {
     if (this.transportMode === "stdio") {
       return new SessionManagerImpl({
         cleanupIntervalMs: 0,
-        keepAliveIntervalMs: 0,
         maxSessions: 1,
         lifecycle: sessionLifecycle,
       });
