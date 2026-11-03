@@ -475,10 +475,16 @@ export const frameworkEnvSchema = z
     /** Maximum total concurrent sessions across all transports (default: 200) */
     MCP_MAX_SESSIONS: z.coerce.number().int().min(1).default(200),
 
-    /** Maximum concurrent Streamable HTTP sessions (default: 200) */
+    /**
+     * Maximum concurrent sessions of one authenticated principal, so that no single caller can
+     * use up the global limit. Anonymous sessions have no principal to count them against.
+     */
+    MCP_MAX_SESSIONS_PER_PRINCIPAL: z.coerce.number().int().min(1).default(50),
+
+    /** Maximum concurrent Streamable HTTP sessions (default: follows MCP_MAX_SESSIONS) */
     MCP_MAX_STREAMABLE_HTTP_SESSIONS: z.coerce.number().int().min(1).optional(),
 
-    /** Maximum concurrent SSE sessions (default: 50) */
+    /** Maximum concurrent SSE sessions (default: 50, at most MCP_MAX_SESSIONS) */
     MCP_MAX_SSE_SESSIONS: z.coerce.number().int().min(1).optional(),
 
     // ==========================================================================
@@ -753,11 +759,20 @@ const DEFAULT_MAX_SSE_SESSIONS = 50;
  * lowering `MCP_MAX_SESSIONS` alone is a valid configuration.
  */
 export function resolveSessionLimits(
-  config: Pick<FrameworkEnvConfig, "MCP_MAX_SESSIONS" | "MCP_MAX_STREAMABLE_HTTP_SESSIONS" | "MCP_MAX_SSE_SESSIONS">,
-): { readonly maxSessions: number; readonly maxStreamableHttpSessions: number; readonly maxSseSessions: number } {
+  config: Pick<
+    FrameworkEnvConfig,
+    "MCP_MAX_SESSIONS" | "MCP_MAX_SESSIONS_PER_PRINCIPAL" | "MCP_MAX_STREAMABLE_HTTP_SESSIONS" | "MCP_MAX_SSE_SESSIONS"
+  >,
+): {
+  readonly maxSessions: number;
+  readonly maxSessionsPerPrincipal: number;
+  readonly maxStreamableHttpSessions: number;
+  readonly maxSseSessions: number;
+} {
   const maxSessions = config.MCP_MAX_SESSIONS;
   return {
     maxSessions,
+    maxSessionsPerPrincipal: config.MCP_MAX_SESSIONS_PER_PRINCIPAL,
     maxStreamableHttpSessions: config.MCP_MAX_STREAMABLE_HTTP_SESSIONS ?? maxSessions,
     maxSseSessions: config.MCP_MAX_SSE_SESSIONS ?? Math.min(DEFAULT_MAX_SSE_SESSIONS, maxSessions),
   };

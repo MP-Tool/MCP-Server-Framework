@@ -43,8 +43,8 @@ type NewSession = Pick<CreateSessionOptions, "transportType" | "transport" | "mc
 };
 
 /**
- * Answers a request for a new session with 503 when the limits leave no room, before anything
- * is set up for it.
+ * Answers a request for a new session when the limits leave no room, before anything is set up
+ * for it: with 503 when the server is full, with 429 when the caller has too many sessions itself.
  *
  * @param pending - Sessions still being set up, which count against the global limit
  * @returns Whether the request was refused
@@ -52,6 +52,7 @@ type NewSession = Pick<CreateSessionOptions, "transportType" | "transport" | "mc
 export function refuseWhenFull(
   sessionManager: SessionManager,
   transportType: TransportType,
+  req: Request,
   res: Response,
   logger: Logger,
   pending = 0,
@@ -62,6 +63,16 @@ export function refuseWhenFull(
       HttpStatus.SERVICE_UNAVAILABLE,
       JsonRpcErrorCode.SERVER_ERROR,
       TransportErrorMessage.SHUTTING_DOWN,
+    );
+    return true;
+  }
+
+  if (!sessionManager.hasCapacityForPrincipal(authIdentityKey(buildSessionAuth(req)))) {
+    sendJsonRpcError(
+      res,
+      HttpStatus.TOO_MANY_REQUESTS,
+      JsonRpcErrorCode.SERVER_ERROR,
+      TransportErrorMessage.TOO_MANY_PRINCIPAL_SESSIONS,
     );
     return true;
   }

@@ -57,6 +57,7 @@ here when you upgrade from 1.2.
   honoured. Providers are contacted on demand, so a provider that is down neither delays nor breaks the start.
 - `resolveAuthConfig` reads pre-registered clients, token lifetimes, client metadata and DPoP switches and one OIDC provider
   from the environment (`MCP_AUTH_OIDC_*`) or `[auth]`.
+- `MCP_MAX_SESSIONS_PER_PRINCIPAL` (`[session] max_sessions_per_principal`, `session.maxSessionsPerPrincipal`): at most this many concurrent sessions per authenticated principal, 50 by default, so no single caller can use up the global limit. Over it, a new session gets `429`. Anonymous sessions are not counted.
 
 ### Security
 

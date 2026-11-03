@@ -81,7 +81,7 @@ export class SseRequestHandler {
   /* v8 ignore start - SSE requires real SSE connections for testing */
   async handleConnection(req: Request, res: Response, messageEndpoint: string): Promise<void> {
     // Checked before the SSE stream starts: once its headers are out, a refusal has to close it.
-    if (refuseWhenFull(this.sessionManager, "sse", res, logger)) return;
+    if (refuseWhenFull(this.sessionManager, "sse", req, res, logger)) return;
 
     try {
       // Created before the stream starts: afterwards a failure could not be answered anymore.

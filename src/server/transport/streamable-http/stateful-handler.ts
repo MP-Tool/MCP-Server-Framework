@@ -227,7 +227,7 @@ export class StatefulHandler implements TransportRequestHandler {
     // Sessions still being set up count against the limit, so concurrent InitializeRequests cannot
     // all pass and waste an SDK connection each. Also checked before the SDK handshake: a refusal
     // after it would leave the client with a stale session id.
-    if (refuseWhenFull(this.sessionManager, "http", res, logger, this.pendingCreations)) return;
+    if (refuseWhenFull(this.sessionManager, "http", req, res, logger, this.pendingCreations)) return;
 
     this.pendingCreations++;
     const releaseSlot = once(() => {

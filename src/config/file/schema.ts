@@ -169,6 +169,8 @@ const sessionSection = z
     max_sessions: z.number().int().min(1),
     /** Maximum concurrent Streamable HTTP sessions */
     max_streamable_http_sessions: z.number().int().min(1),
+    /** Maximum concurrent sessions of one authenticated principal */
+    max_sessions_per_principal: z.number().int().min(1),
     /** Maximum concurrent SSE sessions */
     max_sse_sessions: z.number().int().min(1),
   })
@@ -409,6 +411,7 @@ const SECURITY_OPTIONS: readonly OptionMapping<Section<"security">>[] = [
 
 const SESSION_OPTIONS: readonly OptionMapping<Section<"session">>[] = [
   { option: "max_sessions", env: "MCP_MAX_SESSIONS" },
+  { option: "max_sessions_per_principal", env: "MCP_MAX_SESSIONS_PER_PRINCIPAL" },
   { option: "max_streamable_http_sessions", env: "MCP_MAX_STREAMABLE_HTTP_SESSIONS" },
   { option: "max_sse_sessions", env: "MCP_MAX_SSE_SESSIONS" },
 ];

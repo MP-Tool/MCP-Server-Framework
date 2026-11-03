@@ -43,6 +43,9 @@ export interface SessionConfig {
   /** Maximum total concurrent sessions across all transports (default: 200) */
   readonly maxSessions: number;
 
+  /** Max concurrent sessions of one authenticated principal */
+  readonly maxSessionsPerPrincipal: number;
+
   /** Maximum concurrent Streamable HTTP sessions (default: 100) */
   readonly maxStreamableHttpSessions: number;
 
@@ -157,6 +160,13 @@ export interface SessionManager {
   hasCapacityForTransport(transportType: TransportType): boolean;
 
   /**
+   * Checks if a principal is below its own session limit.
+   *
+   * @param principal - The principal's id; `undefined` for anonymous access, which has no limit
+   */
+  hasCapacityForPrincipal(principal: string | undefined): boolean;
+
+  /**
    * Closes and removes a specific session.
    *
    * @param sessionId - Session identifier
@@ -231,6 +241,7 @@ const LOG_COMPONENT = "session-manager";
 
 const LogMessages = {
   MANAGER_STARTED: "Session manager started (timeout=%dmin, cleanup=%ds)",
+  SESSION_PRINCIPAL_LIMIT: "Session limit of a principal reached: %d/%d",
   SESSION_CREATED: "Session created: %s type=%s user=%s (active=%d)",
   SESSION_CAPACITY_FULL: "Session capacity reached — rejecting new session (%d/%d)",
   SESSION_CLOSED: "Session closed: %s reason=%s (active=%d)",
@@ -350,8 +361,11 @@ export class SessionManagerImpl implements SessionManager {
   // ==========================================================================
 
   create(options: CreateSessionOptions): Session | undefined {
-    // Check per-transport limits before delegating to store
-    if (!this.hasCapacityForTransport(options.transportType)) {
+    // Check our own limits before delegating to store
+    if (
+      !this.hasCapacityForTransport(options.transportType) ||
+      !this.hasCapacityForPrincipal(authIdentityKey(options.auth))
+    ) {
       return undefined;
     }
 
@@ -433,6 +447,14 @@ export class SessionManagerImpl implements SessionManager {
     }
     // stdio has no per-transport limit
     return true;
+  }
+
+  hasCapacityForPrincipal(principal: string | undefined): boolean {
+    if (principal === undefined) return true;
+    const count = this.store.filter((session) => authIdentityKey(session.auth) === principal).length;
+    if (count < this.config.maxSessionsPerPrincipal) return true;
+    logger.warn(LogMessages.SESSION_PRINCIPAL_LIMIT, count, this.config.maxSessionsPerPrincipal);
+    return false;
   }
 
   // ==========================================================================

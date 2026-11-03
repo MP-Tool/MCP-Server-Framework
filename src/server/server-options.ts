@@ -160,6 +160,14 @@ export interface SessionConfigOptions {
   readonly maxSessions?: number;
 
   /**
+   * Maximum concurrent sessions of one authenticated principal, so that no single caller can use
+   * up `maxSessions`. Anonymous sessions have no principal to count them against.
+   *
+   * @default 50 (from MCP_MAX_SESSIONS_PER_PRINCIPAL)
+   */
+  readonly maxSessionsPerPrincipal?: number;
+
+  /**
    * Custom session store implementation.
    *
    * When provided, replaces the built-in in-memory session store.

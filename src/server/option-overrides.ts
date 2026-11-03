@@ -45,6 +45,7 @@ const TLS_OPTIONS: readonly OptionMapping<TlsConfig>[] = [
 
 const SESSION_OPTIONS: readonly OptionMapping<SessionConfigOptions>[] = [
   { option: "maxSessions", env: "MCP_MAX_SESSIONS" },
+  { option: "maxSessionsPerPrincipal", env: "MCP_MAX_SESSIONS_PER_PRINCIPAL" },
 ];
 
 /**
