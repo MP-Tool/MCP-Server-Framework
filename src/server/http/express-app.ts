@@ -82,6 +82,7 @@ const logger = baseLogger.child({
 const LogMessages = {
   SSE_ENDPOINTS_MOUNTED: "Mounting SSE endpoints at %s, %s and %s",
   UNHANDLED_MIDDLEWARE_ERROR: "Unhandled Express middleware error: %s",
+  REQUEST_BODY_REFUSED: "Request body refused with %d: %s",
   CORS_HTTP_CREDENTIALS:
     "CORS credentials enabled with non-localhost HTTP origin(s): %s — credentials over plain HTTP expose tokens to network sniffing",
 } as const;
@@ -364,6 +365,34 @@ function setupCors(app: express.Application, options?: ExpressAppOptions): void 
       exposedHeaders: [MCP_HEADERS.SESSION_ID, "WWW-Authenticate", DPOP_NONCE_HEADER],
     }),
   );
+}
+
+/**
+ * Answers an error no route handled. The body parsers throw one with a 4xx status for a request
+ * they refuse: that is the caller's mistake and says so, in words of our own, as the parser's
+ * message can quote the body. Anything else is our failure and says nothing about itself.
+ */
+function answerMiddlewareError(err: Error & { status?: unknown; type?: unknown }, res: express.Response): void {
+  const { status } = err;
+  if (typeof status !== "number" || status < 400 || status >= 500) {
+    logger.error(LogMessages.UNHANDLED_MIDDLEWARE_ERROR, err.stack ?? err.message);
+    sendJsonRpcError(
+      res,
+      HttpStatus.INTERNAL_SERVER_ERROR,
+      JsonRpcErrorCode.INTERNAL_ERROR,
+      TransportErrorMessage.INTERNAL_ERROR,
+    );
+    return;
+  }
+
+  logger.debug(LogMessages.REQUEST_BODY_REFUSED, status, err.type);
+  if (err.type === "entity.parse.failed") {
+    sendJsonRpcError(res, status, JsonRpcErrorCode.PARSE_ERROR, TransportErrorMessage.INVALID_JSON_BODY);
+  } else if (status === HttpStatus.PAYLOAD_TOO_LARGE) {
+    sendJsonRpcError(res, status, JsonRpcErrorCode.INVALID_REQUEST, TransportErrorMessage.BODY_TOO_LARGE);
+  } else {
+    sendJsonRpcError(res, status, JsonRpcErrorCode.INVALID_REQUEST, TransportErrorMessage.BODY_UNREADABLE);
+  }
 }
 
 /**
@@ -722,13 +751,7 @@ export function createExpressApp(
   // ===== Global Error Handler (must be LAST) =====
   // Express identifies error handlers by the 4-parameter signature.
   app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    logger.error(LogMessages.UNHANDLED_MIDDLEWARE_ERROR, err.stack ?? err.message);
-    sendJsonRpcError(
-      res,
-      HttpStatus.INTERNAL_SERVER_ERROR,
-      JsonRpcErrorCode.INTERNAL_ERROR,
-      TransportErrorMessage.INTERNAL_ERROR,
-    );
+    answerMiddlewareError(err, res);
   });
 
   return app;

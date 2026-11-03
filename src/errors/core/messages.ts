@@ -56,6 +56,9 @@ export const TransportErrorMessage = {
   // Transport state
   TRANSPORT_CLOSED: "Transport is closed",
   INVALID_JSON_RPC_MESSAGE: "Request body is not a valid JSON-RPC message",
+  INVALID_JSON_BODY: "Request body is not valid JSON",
+  BODY_TOO_LARGE: "Request body is too large",
+  BODY_UNREADABLE: "Request body could not be read",
 
   // Protocol
   UNSUPPORTED_PROTOCOL_VERSION: "Unsupported MCP-Protocol-Version",

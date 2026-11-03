@@ -43,6 +43,8 @@ export const HttpStatus = {
   NOT_FOUND: 404,
   /** HTTP method not allowed */
   METHOD_NOT_ALLOWED: 405,
+  /** Request body over the limit */
+  PAYLOAD_TOO_LARGE: 413,
   /** Media type not supported */
   UNSUPPORTED_MEDIA_TYPE: 415,
   /** Request could not be completed due to a conflict (RFC 9110) */
