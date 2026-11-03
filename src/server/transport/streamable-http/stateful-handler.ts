@@ -299,7 +299,7 @@ export class StatefulHandler implements TransportRequestHandler {
    * session. A request from anyone else is answered exactly like an unknown session id.
    */
   private getTransport(sessionId: string, req: Request): StreamableHTTPServerTransport | undefined {
-    const session = findOwnSession(this.sessionManager, sessionId, req);
+    const session = findOwnSession(this.sessionManager, sessionId, req, "http");
     if (!session) return undefined;
     // @transport-downcast — Sessions in this handler are exclusively created with StreamableHTTP transport
     return session.transport.instance as StreamableHTTPServerTransport;

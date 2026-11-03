@@ -124,12 +124,17 @@ export function isSessionPrincipal(sessionAuth: AuthContext, req: Request): bool
 }
 
 /**
- * The session a request names, if it is the caller's. A request from anyone else looks the same
- * as one naming an unknown session, so the answer gives away nothing.
+ * The session a request names, if it is the caller's and of this transport. A request from anyone
+ * else looks the same as one naming an unknown session, so the answer gives away nothing.
  */
-export function findOwnSession(sessionManager: SessionManager, sessionId: string, req: Request): Session | undefined {
+export function findOwnSession(
+  sessionManager: SessionManager,
+  sessionId: string,
+  req: Request,
+  transportType: TransportType,
+): Session | undefined {
   const session = sessionManager.get(sessionId);
-  if (!session) return undefined;
+  if (session?.transport.type !== transportType) return undefined;
   if (!isSessionPrincipal(session.auth, req)) {
     logSecurityEvent(LogMessages.FOREIGN_PRINCIPAL, {
       method: req.method,
