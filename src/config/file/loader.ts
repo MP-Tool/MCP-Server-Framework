@@ -8,7 +8,7 @@
  * 4. Map nested structure to flat `FrameworkEnvConfig` overrides
  *
  * A file that fails any of this is a config error and is never used in part: a file found
- * by auto-discovery may not be ours (MP-Tool/komodo-mcp-server#191), so it is discarded with a
+ * by auto-discovery may not be ours, so it is discarded with a
  * logged error and the server starts without it. A file named by `MCP_CONFIG_FILE_PATH` is
  * what the operator asked for, so it aborts the start. So does a discovered file that sets
  * `[auth]` or `[security]`: starting without those could leave the server unprotected.

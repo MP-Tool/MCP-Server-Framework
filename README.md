@@ -1,9 +1,9 @@
 # MCP Server Framework
 
 [![License: LGPL-3.0](https://img.shields.io/badge/License-LGPL--3.0-blue.svg)](LICENSE.txt)
-[![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A520-green.svg)](https://nodejs.org/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.9+-blue.svg)](https://www.typescriptlang.org/)
-[![MCP SDK](https://img.shields.io/badge/MCP_SDK-1.27+-purple.svg)](https://modelcontextprotocol.io/)
+[![Node.js](https://img.shields.io/badge/Node.js-22.23%2B%20%7C%2024.22%2B%20%7C%2026.12%2B-green.svg)](https://nodejs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.0+-blue.svg)](https://www.typescriptlang.org/)
+[![MCP SDK](https://img.shields.io/badge/MCP_SDK-1.32+-purple.svg)](https://modelcontextprotocol.io/)
 [![Express](https://img.shields.io/badge/Express-5.x-lightgrey.svg)](https://expressjs.com/)
 
 A production-ready TypeScript framework for building [Model Context Protocol](https://modelcontextprotocol.io/) servers — born out of the belief that MCP server development shouldn't mean reinventing infrastructure every time.
@@ -31,15 +31,15 @@ That said: this software is provided **as-is, without warranty of any kind**. Se
 ### 🔌 Transport & Protocol
 
 - **Multi-Transport** — Stdio, Streamable HTTP (stateful & stateless), SSE (legacy). Same `defineTool()` code works everywhere.
-- **HTTPS / TLS** — Native TLS support with configurable cert/key paths, passphrase, and trust proxy for reverse proxies.
+- **HTTPS / TLS** — Native TLS support with configurable cert, key and CA paths, and trust proxy for reverse proxies.
 - **Stateless Mode** — Per-request sessions for serverless and edge deployments, zero state overhead.
 - **SSE Resumability** — Pluggable `EventStore` interface for resilient SSE stream reconnections.
 
 ### 🔐 Authentication & Security
 
-- **OAuth 2.1 / OIDC** — Opt-in auth with three patterns: OIDC auto-discovery (Keycloak, Auth0, Okta, Azure AD), upstream OAuth proxy (GitHub, Google), and custom token verification.
+- **OAuth 2.1 / OIDC** — On by default on HTTP. Sign-in through OIDC providers (Keycloak, Auth0, Okta, Entra ID), GitHub or Google, a login of your own, machine clients with `client_credentials`, or your own token verifier. The server issues its own tokens; provider tokens never reach clients.
 - **Scope-Based Access Control** — Permission guards (`requireAuth`, `requireScope`, `hasScope`) for fine-grained tool access.
-- **Security Middleware Stack** — Helmet headers, DNS rebinding protection, configurable rate limiting, protocol version validation — all enabled by default for HTTP transports.
+- **Security Middleware Stack** — Helmet headers, DNS rebinding protection, configurable rate limiting, protocol version validation, no compressed request bodies — all enabled by default for HTTP transports.
 - **Secret Scrubbing** — JWT, Bearer tokens, and API keys automatically redacted from logs. CWE-117 log injection guard strips ANSI escapes and neutralizes injection attempts.
 - **Tool-Result Redaction** — every tool result passes a central, fail-closed secret-scrub boundary before it reaches the client transcript (default ON, configurable via `scrubToolResults`).
 
@@ -49,7 +49,7 @@ That said: this software is provided **as-is, without warranty of any kind**. Se
 - **MCP Apps** — `defineApp()` combines a tool with a UI resource in one declaration, enabling rich client interfaces via `_meta.ui.resourceUri`.
 - **MCP Tasks** *(experimental)* — `defineTask()` for async background work with `tasks/list`, `tasks/get`, `tasks/cancel` protocol support.
 - **Zero-Boilerplate** — Auto-registration via global registries. Import a tool file = it's registered. `createServer()` picks it up automatically.
-- **Response Helpers** — `text()`, `json()`, `error()`, `image()`, `audio()`, `multi()` — no manual content array assembly.
+- **Response Helpers** — `text()`, `json()`, `structured()`, `error()`, `image()`, `audio()`, `multi()`, `resourceLink()` — no manual content array assembly.
 - **Builder Pattern** — `McpServerBuilder` fluent API for full control: custom providers, lifecycle hooks, explicit wiring.
 
 ### 📊 Observability & Operations
@@ -57,19 +57,19 @@ That said: this software is provided **as-is, without warranty of any kind**. Se
 - **OpenTelemetry** — Distributed tracing and metrics with zero-cost lazy loading (no overhead when disabled). OTLP and Prometheus export.
 - **Structured Logging** — Pipeline-based logger with JSON (ECS) and text formatters, file + console writers, `AsyncLocalStorage` for automatic request context.
 - **Dual Logging** — Framework logs go to stderr/files; MCP client notifications go to the connected client via SDK — simultaneously.
-- **Health Endpoints** — Kubernetes-ready `/health` (liveness) and `/ready` (readiness with API connectivity, session capacity, and configuration checks).
+- **Health Endpoints** — Kubernetes-ready `/health` (liveness) and `/ready` (readiness with session capacity and your own `health.readinessCheck`).
 
 ### ⚙️ Configuration & Session Management
 
 - **12-Factor Config** — Five-level cascade: defaults → `.env` → config file (TOML/YAML/JSON) → environment variables → programmatic overrides.
-- **Pluggable Session Store** — `SessionStore` interface with in-memory default. Bring your own Redis, PostgreSQL, or any backend.
-- **Session Lifecycle** — Configurable idle timeouts that spare running calls and open streams, and max session capacity.
-- **Graceful Shutdown** — SIGINT/SIGTERM handling, session drain, configurable shutdown timeouts.
+- **Pluggable Session Store** — `SessionStore` interface with in-memory default, for example to mirror session metadata elsewhere. A session holds its live connection, so it stays with the instance that serves it.
+- **Session Lifecycle** — Configurable idle timeouts that spare running calls and open streams, session limits in total, per transport and per principal.
+- **Graceful Shutdown** — SIGINT/SIGTERM handling, calls in flight may finish before sessions close, configurable shutdown timeouts.
 
 ### 🧩 Error System
 
 - **Typed Error Hierarchy** — `AppError` base with categories: MCP, Session, Transport, Auth, Validation, Configuration, Operation, System.
-- **Factory methods on each error class** — Single import for all error types with unique IDs, HTTP/JSON-RPC code mappings, recovery hints, and cause chains.
+- **Factory methods on each error class** — Unique IDs, HTTP/JSON-RPC code mappings, recovery hints, and cause chains.
 
 ## Quick Start
 
@@ -80,7 +80,7 @@ defineTool({
   name: 'greet',
   description: 'Greet someone',
   input: z.object({ name: z.string() }),
-  handler: async ({ input }) => text(`Hello, ${input.name}!`),
+  handler: async ({ name }) => text(`Hello, ${name}!`),
 });
 
 const { start } = createServer({
@@ -96,30 +96,29 @@ That's it. The tool is auto-registered, the server starts on stdio by default.
 ## Installation
 
 ```bash
-npm install mcp-server-framework @modelcontextprotocol/sdk zod
+npm install mcp-server-framework
 ```
 
 Express, Zod, and the MCP SDK are regular dependencies, installed automatically — HTTP
-transport works out of the box (set `MCP_TRANSPORT=http`). The OpenTelemetry packages are
-optional dependencies: installed by default, but a stdio-only deployment can skip them with
-`npm install --omit=optional` to save ~15-20 MB. Telemetry degrades gracefully when absent.
+transport works out of the box (set `MCP_TRANSPORT=http`).
 
-**For OpenTelemetry** (all optional):
+**Use the `z` this package exports.** Tool schemas have to come from the same Zod the framework
+and the SDK use. If you install `zod` yourself, it has to be version 4 and resolve to one copy
+(`npm ls zod`).
 
-```bash
-npm install @opentelemetry/api @opentelemetry/sdk-node @opentelemetry/sdk-metrics \
-  @opentelemetry/instrumentation-http @opentelemetry/instrumentation-express \
-  @opentelemetry/exporter-trace-otlp-http @opentelemetry/exporter-prometheus
-```
+**OpenTelemetry** works without extra steps: its packages are optional dependencies, installed by
+default. A stdio-only deployment can skip them with `npm install --omit=optional` to save
+~15-20 MB; telemetry degrades gracefully when absent.
 
-**Requirements**: Node.js ≥20.0.0, TypeScript ≥5.0
+**Requirements**: Node.js `^22.23.4`, `^24.22.1` or `>=26.12.1` (older lines lack the Node2Shell
+fix; with `engine-strict` set, `npm install` refuses them), TypeScript ≥5.0
 
 ## Primary API
 
 ### High-Level: `createServer()` + `define*()`
 
 ```typescript
-import { createServer, defineTool, defineResource, definePrompt, text, json, z } from 'mcp-server-framework';
+import { createServer, defineTool, defineResource, definePrompt, structured, text, z } from 'mcp-server-framework';
 
 // Tools — auto-registered in the global registry
 defineTool({
@@ -129,21 +128,30 @@ defineTool({
   handler: async () => text('OK'),
 });
 
+// A tool with an output schema returns structured() or error(), checked at compile time
+defineTool({
+  name: 'add',
+  description: 'Add two numbers',
+  input: z.object({ a: z.number(), b: z.number() }),
+  output: z.object({ sum: z.number() }),
+  handler: async ({ a, b }) => structured({ sum: a + b }),
+});
+
 // Resources — static URI-based content
 defineResource({
   uri: 'config://version',
-  name: 'Version Info',
-  handler: async () => json({ version: '1.0.0' }),
+  name: 'version-info',
+  description: 'Version of this server',
+  mimeType: 'application/json',
+  read: async () => JSON.stringify({ version: '1.0.0' }),
 });
 
 // Prompts — reusable prompt templates
 definePrompt({
   name: 'summarize',
   description: 'Summarize a topic',
-  args: [{ name: 'topic', description: 'Topic to summarize', required: true }],
-  handler: async ({ args }) => ({
-    messages: [{ role: 'user', content: { type: 'text', text: `Summarize: ${args.topic}` } }],
-  }),
+  input: z.object({ topic: z.string() }),
+  generate: async ({ topic }) => [{ role: 'user', content: `Summarize: ${topic}` }],
 });
 
 // Start the server
@@ -159,19 +167,19 @@ await start();
 For full control over server composition:
 
 ```typescript
-import { McpServerBuilder } from 'mcp-server-framework';
+import { McpServerBuilder, globalToolRegistry, globalResourceRegistry } from 'mcp-server-framework';
 
 const server = new McpServerBuilder()
   .withOptions({
     name: 'advanced-server',
     version: '1.0.0',
-    transport: { mode: 'http', host: '0.0.0.0', port: 8000 },
+    transport: { mode: 'http', port: 8000 },
+    lifecycle: {
+      onStarted: () => console.log('Server ready'),
+    },
   })
-  .withToolProvider(myToolRegistry)
-  .withResourceProvider(myResourceProvider)
-  .withLifecycleHooks({
-    onStarted: () => console.log('Server ready'),
-  })
+  .withToolProvider(globalToolRegistry)
+  .withResourceProvider(globalResourceRegistry)
   .build();
 
 await server.start();
@@ -194,10 +202,12 @@ await server.start();
 |----------|-------------|
 | `text()` | Text content response |
 | `json()` | JSON-serialized response |
+| `structured()` | `structuredContent` for a tool with an `output` schema |
 | `error()` | Error response with `isError: true` |
 | `image()` | Base64-encoded image |
 | `audio()` | Base64-encoded audio |
 | `multi()` | Multi-content response |
+| `resourceLink()` | Content block linking to a resource |
 
 ## Transport Modes
 
@@ -209,18 +219,29 @@ await server.start();
 | **SSE** (legacy) | 2024-11-05 | Persistent sessions | Backwards compatibility |
 
 ```typescript
+import { createServer } from 'mcp-server-framework';
+
+const identity = { name: 'my-server', version: '1.0.0' };
+
 // Stdio (default)
-createServer({ transport: { mode: 'stdio' } });
+createServer({ ...identity, transport: { mode: 'stdio' } });
 
 // HTTP
-createServer({ transport: { mode: 'http', host: '0.0.0.0', port: 8000 } });
+createServer({ ...identity, transport: { mode: 'http', port: 8000 } });
 
-// HTTPS
-createServer({ transport: { mode: 'https', host: '0.0.0.0', port: 8443 } });
+// HTTPS (or leave out `tls` and set MCP_TLS_CERT_PATH, MCP_TLS_KEY_PATH)
+createServer({
+  ...identity,
+  transport: { mode: 'https', port: 8443, tls: { certPath: '/certs/cert.pem', keyPath: '/certs/key.pem' } },
+});
 
 // Stateless (serverless / edge)
-createServer({ transport: { mode: 'http', host: '0.0.0.0', port: 8000, stateless: true } });
+createServer({ ...identity, transport: { mode: 'http', port: 8000, stateless: true } });
 ```
+
+Legacy SSE needs a session per stream, so it stays off in stateless mode. HTTP binds to `127.0.0.1`
+unless told otherwise; on an address others can reach, it needs the `auth` option or a decision to
+run open (see [Authentication](#authentication)).
 
 ## Configuration
 
@@ -231,37 +252,139 @@ Sources are merged in order of precedence:
 Defaults → .env file → Config file → Environment variables → Programmatic overrides
 ```
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `MCP_TRANSPORT` | `stdio` | Transport mode: `stdio`, `http`, `https` |
-| `MCP_BIND_HOST` | `127.0.0.1` | Host to bind to |
-| `MCP_PORT` | `8000` | Port to listen on |
-| `MCP_BASE_URL` | *(derived)* | Public base URL behind a proxy/domain (OAuth issuer/redirects, RFC 9728 metadata URL, trusted host) |
-| `MCP_STATELESS` | `false` | Stateless mode (no sessions) |
-| `MCP_JSON_RESPONSE` | `false` | Prefer JSON over SSE for non-streaming responses |
-| `MCP_BODY_SIZE_LIMIT` | `1mb` | Max request body size |
-| `LOG_LEVEL` | `info` | Log level: `trace`, `debug`, `info`, `warn`, `error` |
-| `LOG_AUDIT_TOOL_IO` | `summary` | Audit request/result depth per tool call (scrubbed): `off` \| `summary` \| `full` |
-| `OTEL_ENABLED` | `false` | Enable OpenTelemetry tracing & metrics |
+Booleans accept `true/false/1/0/yes/no/on/off`; anything else is a configuration error, and an empty
+value counts as unset. Settings with fixed options accept them in any case. Durations read like
+`15m` or `1.5h`, byte sizes like `10mb`.
 
-**Config file** (auto-discovered as `mcp-server.toml`, `.yaml`, `.json` in CWD):
+### Config file
+
+The first of `config.toml`, `config.yaml`, `config.yml`, `config.json` in the working directory is
+used, or the file `MCP_CONFIG_FILE_PATH` names. Sections and keys are strict: a typo makes the file
+invalid.
 
 ```toml
 [transport]
 mode = "http"
-host = "0.0.0.0"
+host = "127.0.0.1"
 port = 8000
 
 [security]
 trust_proxy = "loopback"
 
 [session]
-timeout_ms = 1800000
+max_sessions = 100
 
 [logging]
 level = "info"
 format = "json"
 ```
+
+| File | Missing | Invalid |
+|------|---------|---------|
+| Named by `MCP_CONFIG_FILE_PATH` | Warning | The start aborts |
+| Found in the working directory, with `[auth]` or `[security]` | — | The start aborts |
+| Found in the working directory, otherwise | — | Ignored with a warning: it may belong to something else |
+
+Own sections are added with `registerConfigSection()`.
+
+### Settings
+
+| Environment variable | `[transport]` key | Default | Description |
+|----------------------|-------------------|---------|-------------|
+| `MCP_TRANSPORT` | `mode` | `stdio` | `stdio`, `http` or `https` |
+| `MCP_BIND_HOST` | `host` | `127.0.0.1` | Address to bind to |
+| `MCP_PORT` | `port` | `8000` | Port to listen on |
+| `MCP_BASE_URL` | `base_url` | *(derived)* | Public base URL behind a proxy/domain (OAuth issuer/redirects, RFC 9728 metadata URL, trusted host) |
+| `MCP_STATELESS` | `stateless` | `false` | Stateless mode (no sessions) |
+| `MCP_JSON_RESPONSE` | `json_response` | `false` | Prefer JSON over SSE for non-streaming responses; notifications are dropped |
+| `MCP_LEGACY_SSE_ENABLED` | `sse_enabled` | `false` | Legacy SSE transport; stays off in stateless mode |
+| `MCP_TLS_CERT_PATH` | `tls.cert_path` | — | Certificate (PEM), required for `https` without the `tls` option |
+| `MCP_TLS_KEY_PATH` | `tls.key_path` | — | Private key (PEM), required for `https` without the `tls` option |
+| `MCP_TLS_CA_PATH` | `tls.ca_path` | — | CA certificate (PEM) |
+
+| Environment variable | `[security]` key | Default | Description |
+|----------------------|------------------|---------|-------------|
+| `MCP_ALLOWED_HOSTS` | `allowed_hosts` | *(derived)* | Allowed hosts for DNS rebinding protection (comma-separated) |
+| `MCP_RATE_LIMIT_MAX` | `rate_limit_max` | `1000` | Requests per window, at least 100 |
+| `MCP_RATE_LIMIT_WINDOW_MS` | `rate_limit_window` | `15m` | Rate limit window |
+| `MCP_BODY_SIZE_LIMIT` | `body_size_limit` | `1mb` | Max request body size |
+| `MCP_TRUST_PROXY` | `trust_proxy` | — | Express trust proxy: hop count, keyword, IP/CIDR or hostname |
+| `MCP_CORS_ORIGIN` | `cors_origin` | — | Allowed origins (comma-separated); without it, no CORS |
+| `MCP_CORS_CREDENTIALS` | `cors_credentials` | `false` | Allow credentials in CORS requests |
+| `MCP_HELMET_HSTS` | `helmet_hsts` | *(on with TLS)* | `Strict-Transport-Security` header |
+| `MCP_HELMET_CSP` | `helmet_csp` | *(Helmet default)* | CSP directives, or `false` to disable |
+| `MCP_HELMET_FRAME_OPTIONS` | `helmet_frame_options` | `DENY` | `DENY` or `SAMEORIGIN` |
+
+| Environment variable | `[session]` key | Default | Description |
+|----------------------|-----------------|---------|-------------|
+| `MCP_MAX_SESSIONS` | `max_sessions` | `200` | Concurrent sessions in total |
+| `MCP_MAX_SESSIONS_PER_PRINCIPAL` | `max_sessions_per_principal` | `50` | Concurrent sessions of one authenticated principal; over it, `429` |
+| `MCP_MAX_STREAMABLE_HTTP_SESSIONS` | `max_streamable_http_sessions` | *(`MCP_MAX_SESSIONS`)* | Concurrent Streamable HTTP sessions |
+| `MCP_MAX_SSE_SESSIONS` | `max_sse_sessions` | `50` | Concurrent legacy SSE sessions, at most `MCP_MAX_SESSIONS` |
+
+| Environment variable | `[auth]` key | Default | Description |
+|----------------------|--------------|---------|-------------|
+| `MCP_AUTH_ENABLED` | `enabled` | *(on)* | Master switch of `resolveAuthConfig()`, see [Authentication](#authentication) |
+| `MCP_AUTH_REQUIRED_SCOPES` | `required_scopes` | — | Scopes every request to `/mcp` needs (comma-separated) |
+| `MCP_AUTH_ACCESS_TOKEN_TTL` | `access_token_ttl` | `1h` | Lifetime of the access tokens this server issues |
+| `MCP_AUTH_REFRESH_TOKEN_TTL` | `refresh_token_ttl` | `30d` | Lifetime of its refresh tokens, rotated on every use |
+| `MCP_AUTH_API_KEY_HEADER` | `api_key_header` | `false` | Opt-in for header-based API keys, reported as `apiKeyHeader` |
+| `MCP_AUTH_CLIENT_METADATA` | `client_metadata` | `true` | Clients may identify themselves by URL (Client ID Metadata Documents) |
+| `MCP_AUTH_CLIENT_METADATA_HOSTS` | `client_metadata_hosts` | — | Hosts such documents are accepted from (`*.example.com` works) |
+| `MCP_AUTH_REDIRECT_SCHEMES` | `redirect_schemes` | — | Private-use redirect schemes accepted beyond the reverse-domain ones |
+| `MCP_AUTH_DPOP` | `dpop` | `true` | Clients may bind their tokens to a key of theirs (DPoP) |
+
+One machine client and one OIDC provider can be set through the environment; the config file takes
+any number as tables:
+
+| Environment variable | `[auth.clients.<id>]` key | Description |
+|----------------------|---------------------------|-------------|
+| `MCP_AUTH_SERVICE_CLIENT_ID` | *(table name)* | Client id |
+| `MCP_AUTH_SERVICE_CLIENT_SECRET` | `secret` | Secret, at least 32 characters |
+| `MCP_AUTH_SERVICE_CLIENT_SECRET_FILE` | `secret_file` | File holding the secret |
+| `MCP_AUTH_SERVICE_CLIENT_PUBLIC_KEY` | `public_key` | Public key (PEM or JWK), for `private_key_jwt` |
+| `MCP_AUTH_SERVICE_CLIENT_PUBLIC_KEY_FILE` | `public_key_file` | File holding the public key |
+| `MCP_AUTH_SERVICE_CLIENT_SCOPES` | `scopes` | Upper bound for its scopes |
+| — | `description`, `enabled` | Label, and a switch for this client |
+
+| Environment variable | `[auth.providers.<name>]` key | Description |
+|----------------------|-------------------------------|-------------|
+| `MCP_AUTH_OIDC_ISSUER` | `issuer` | OIDC issuer URL; setting it adds the provider |
+| `MCP_AUTH_OIDC_REDIRECT_HOST` | `redirect_host` | Where browsers reach the provider, when it differs from the issuer |
+| `MCP_AUTH_OIDC_CLIENT_ID` | `client_id`, `id` | Client id at the provider |
+| `MCP_AUTH_OIDC_CLIENT_SECRET` | `client_secret`, `secret` | Client secret at the provider |
+| `MCP_AUTH_OIDC_CLIENT_SECRET_FILE` | `secret_file` | File holding the client secret |
+| `MCP_AUTH_OIDC_NAME` | `display_name` | Label on the login page |
+| `MCP_AUTH_OIDC_SCOPES` | `scopes` | Scopes requested from the provider, by default `openid,email,profile` |
+| — | `type`, `enabled`, `granted_scopes` | Provider kind (`google`, `github`, `oidc`), a switch for it, and the scopes signing in grants |
+
+| Environment variable | `[logging]` key | Default | Description |
+|----------------------|-----------------|---------|-------------|
+| `LOG_LEVEL` | `level` | `info` | `trace`, `debug`, `info`, `warn` or `error` |
+| `LOG_FORMAT` | `format` | `text` | `text` or `json` |
+| `LOG_TIMESTAMP` | `timestamp` | `false` | Timestamps in text output |
+| `LOG_COMPONENT` | `component` | `false` | Component names in text output |
+| `LOG_DIR` | `log_dir` | — | Directory for log files; without it, no files |
+| `LOG_AUDIT_FILE` | `audit_file` | — | Audit log (JSON Lines), never deleted by the framework |
+| `LOG_AUDIT_TOOL_IO` | `audit_tool_io` | `summary` | Audit depth per tool call (scrubbed): `off`, `summary` or `full` |
+| `LOG_MAX_FILE_SIZE` | `max_file_size` | `10mb` | Size before a log file rotates |
+| `LOG_MAX_FILES` | `max_files` | `3` | Rotated log files to keep |
+| `LOG_RETENTION_DAYS` | `retention_days` | `0` | Delete log files older than this; `0` keeps them |
+
+| Environment variable | `[telemetry]` key | Default | Description |
+|----------------------|-------------------|---------|-------------|
+| `OTEL_ENABLED` | `enabled` | `false` | Master switch for tracing & metrics |
+| `OTEL_SERVICE_NAME` | `service_name` | *(server name)* | Service name |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `exporter_endpoint` | — | OTLP endpoint |
+| `OTEL_TRACES_EXPORTER` | `traces_exporter` | `none` | `otlp`, `console` or `none` |
+| `OTEL_METRICS_EXPORTER` | `metrics_exporter` | `prometheus` | `otlp`, `prometheus` (`/metrics`), `console` or `none`, comma-separated |
+| `OTEL_METRIC_EXPORT_INTERVAL` | `metric_export_interval` | *(SDK default)* | Metric push interval |
+| `OTEL_LOGS_EXPORTER` | `logs_exporter` | `none` | Log exporter |
+| `OTEL_LOG_LEVEL` | `log_level` | `warn` | SDK diagnostic log level |
+
+Environment only: `NODE_ENV` (`development`, `production`, `test`), and `MCP_SCRUB_ENABLED`,
+`MCP_SCRUB_ADDITIONAL_KEYS`, `MCP_SCRUB_ALLOW_KEYS`, which take effect through `resolveScrubConfig()`
+(see [Tool-Result Redaction](#tool-result-redaction)).
 
 ## Subpath Exports
 
@@ -274,8 +397,8 @@ For advanced use cases, internal modules are available via subpath imports:
 | `mcp-server-framework/session` | Session internals, `SessionStore` interface |
 | `mcp-server-framework/telemetry` | OpenTelemetry tracing & metrics |
 | `mcp-server-framework/errors` | Error classes |
-| `mcp-server-framework/http` | Express app, HTTP/HTTPS server (lazy-loaded) |
-| `mcp-server-framework/config` | Config cache, env schema, Zod helpers |
+| `mcp-server-framework/http` | Express app and HTTP transport, for embedding (lazy-loaded) |
+| `mcp-server-framework/config` | Resolved config, own config sections |
 
 ```typescript
 import { ValidationError } from 'mcp-server-framework/errors';
@@ -299,14 +422,14 @@ src/
 │   ├── http/          # Express app factory, HTTP/HTTPS server (lazy-loaded)
 │   ├── middleware/     # Helmet, DNS rebinding, rate limiting, auth
 │   ├── routes/        # Health, readiness, metrics, streamable HTTP, SSE
-│   ├── session/       # SessionManager, SessionStore, Housekeeper, auth context
+│   ├── session/       # SessionManager, SessionStore, Housekeeper, McpSession
 │   └── transport/     # Stdio, Streamable HTTP, SSE transports
 ├── telemetry/     # OpenTelemetry traces, metrics, SDK init (lazy-loaded)
 ├── logger/        # Structured Logging
 │   ├── audit/         # Parallel JSON-Lines security/activity audit trail
-│   ├── core/          # Pipeline, request context, injection guard (CWE-117)
+│   ├── core/          # Log context, trace context, types
 │   ├── formatters/    # JSON (ECS), text
-│   └── writers/       # Console, file, composite
+│   └── writers/       # Console, file
 ├── errors/        # Error System
 │   ├── core/          # AppError, ErrorCodes, HTTP/JSON-RPC mappings
 │   └── categories/    # Validation, Protocol, Session, Transport, Auth, Operation, System
@@ -320,12 +443,14 @@ src/
 The HTTP middleware stack runs before the MCP SDK processes any request:
 
 ```
-Request → Trust Proxy → Helmet → DNS Rebinding → Rate Limiter → Auth → Protocol Version → SDK
+Request → Trust Proxy → Access Log → Helmet → CORS → Content-Encoding → Body Parser
+        → DNS Rebinding → Rate Limiter → Auth → Protocol Version → SDK
 ```
 
 - **Helmet**: Security headers (CSP, X-Frame-Options, HSTS, Referrer-Policy, etc.)
 - **DNS Rebinding Protection**: Host header validation against allowed hosts
-- **Rate Limiting**: Configurable window, max requests, and custom key generators
+- **Rate Limiting**: Configurable window and max requests, with a stricter fixed limit on the OAuth endpoints
+- **Content-Encoding**: Compressed request bodies are refused with `415`, before any parser runs
 - **Trust Proxy**: Native Express trust-proxy support for reverse proxies (nginx, Traefik, Cloud LBs)
 - **Secret Scrubbing**: JWT, Bearer tokens, API keys automatically redacted from all log output
 - **Log Injection Guard**: CWE-117 protection — ANSI escapes stripped, injection attempts neutralized
@@ -336,7 +461,11 @@ Every tool (and task-tool) result passes a single secret-redaction boundary betw
 and the SDK — before it reaches the client transcript and the model provider. Default **ON**.
 
 ```typescript
+import { createServer } from 'mcp-server-framework';
+
 createServer({
+  name: 'my-server',
+  version: '1.0.0',
   // true (default) | false | { additionalKeys, allowKeys }
   scrubToolResults: {
     additionalKeys: ["fernet"], // extra key-name fragments to redact
@@ -369,8 +498,10 @@ createServer({
   key lists are unioned) — pass its result to both `scrubToolResults` and
   `configureDynamicResourceRegistry`'s `scrub` option so the two stay in sync:
   ```typescript
+  import { configureDynamicResourceRegistry, createServer, resolveScrubConfig } from 'mcp-server-framework';
+
   const scrub = resolveScrubConfig({ dropKeys: ["deployed_config"] });
-  createServer({ scrubToolResults: scrub });
+  createServer({ name: 'my-server', version: '1.0.0', scrubToolResults: scrub });
   configureDynamicResourceRegistry({ scrub });
   ```
   It is **opt-in**: a consumer that passes its own config straight to `createServer()` never sees
@@ -380,44 +511,70 @@ createServer({
 
 ## Authentication
 
-OAuth 2.1 and OIDC authentication is **opt-in** — servers work without auth by default.
-A single factory, `createOAuthProvider(config | config[], options)`, builds the provider from a
-config discriminated on `type`: `'github' | 'google' | 'oidc' | 'oauth2'`.
+Authentication is **on by default on HTTP**, and a server does not end up open by accident:
+
+| Situation | Result |
+|-----------|--------|
+| `auth` option set | Enforced on `/mcp` |
+| `MCP_AUTH_ENABLED=true` or `[auth].enabled = true`, no `auth` option | Startup error |
+| No `auth` option, on an address others can reach (such as `0.0.0.0`) | Startup error, unless `MCP_AUTH_ENABLED=false`, `[auth].enabled = false` or `auth: { enabled: false }` decides otherwise |
+| No `auth` option, on loopback | Runs, with a warning |
+| stdio | Auth does not apply |
+
+`createOAuthProvider(config | config[], options)` builds the authorization server from a config
+discriminated on `type`: `'github' | 'google' | 'oidc' | 'oauth2'`.
 
 ```typescript
 import { createServer, createOAuthProvider } from 'mcp-server-framework';
 
-// OIDC auto-discovery (Keycloak, Auth0, Okta, Azure AD, ...)
-const { provider, callbackHandler } = await createOAuthProvider(
+const serverUrl = 'http://localhost:8000';
+
+// OIDC auto-discovery (Keycloak, Auth0, Okta, Entra ID, ...)
+const oauth = await createOAuthProvider(
   {
     type: 'oidc',
     issuer: 'https://auth.example.com',
     clientId: process.env.OIDC_CLIENT_ID!,
     clientSecret: process.env.OIDC_CLIENT_SECRET!,
   },
-  { serverUrl: 'http://localhost:8000' },
+  { serverUrl },
 );
 
 const { start } = createServer({
   name: 'secure-server',
   version: '1.0.0',
   transport: { mode: 'http' },
-  auth: { enabled: true, provider, callbackHandler },
+  auth: { ...oauth.authOptions, issuerUrl: new URL(serverUrl) },
 });
 await start();
 ```
 
-Pass an **array** of configs to enable multi-provider mode — users get an auto-rendered
-provider-selection page when no `?provider=` is present.
+Pass an **array** of configs to enable multi-provider mode — people pick one on the login page.
+`resolveAuthConfig()` reads providers, clients and token lifetimes from `[auth]` and the environment
+instead of code. It throws when auth is on and nobody could sign in; a server with a login of its own
+passes `{ ownLogin: true }`, and `{ defaultEnabled: false }` keeps auth opt-in.
 
-**Supported patterns**:
-- **OIDC Auto-Discovery** (`type: 'oidc'`) — fetches `.well-known/openid-configuration` from the issuer automatically
-- **Upstream OAuth** (`type: 'github'` / `'google'`) — built-in presets; only `clientId`/`clientSecret` needed
-- **Custom OAuth2** (`type: 'oauth2'`) — the explicit-endpoints escape hatch for any other provider
-- **Custom Token Verifier** — implement `TokenVerifier` for API keys, custom JWTs, or any auth scheme
-- **Permission Guards** — `requireAuth()`, `requireScope()`, `hasScope()` for tool-level access control
+**Ways to sign in**, which can be combined:
+- **OIDC Auto-Discovery** (`type: 'oidc'`) — fetches `.well-known/openid-configuration` from the issuer when a sign-in first needs it
+- **GitHub, Google** (`type: 'github'` / `'google'`) — built-in presets; only `clientId`/`clientSecret` needed
+- **Custom OAuth2** (`type: 'oauth2'`) — the explicit-endpoints escape hatch for any other provider; needs `upstreamLogin`
+- **Your own login** (`localLogin`) — a form on the same login page, checked by your `verify` function
+- **Machine clients** (`clientCredentials`) — the `client_credentials` grant, with a secret or a signed assertion (`private_key_jwt`)
+- **Custom Token Verifier** — `auth: { provider: { verifyAccessToken } }` for API keys, custom JWTs, or any auth scheme
 
-Health (`/health`) and metrics (`/metrics`) endpoints remain unauthenticated for liveness/readiness probes.
+A sign-in through a provider ends in a token of this server, and provider tokens are neither accepted
+nor passed on. By default the provider's subject is the principal and `grantedScopes` its scopes;
+`upstreamLogin.resolve` decides differently.
+Clients can identify themselves by URL (Client ID Metadata Documents) and bind tokens to a key (DPoP).
+
+Redirect URIs are limited to `https`, loopback `http`, and private-use schemes with a dot (RFC 8252);
+`MCP_AUTH_REDIRECT_SCHEMES` allows others, such as `claude`.
+
+**Permission Guards** — `requireAuth()`, `requireScope()`, `hasScope()` for tool-level access control.
+`requiredScopes` on a definition does the same declaratively. A list only shows what a call would
+allow when `auth.scopeFilterCapabilities` is set.
+
+Health (`/health`, `/ready`) and metrics (`/metrics`) endpoints remain unauthenticated for probes.
 
 ## Error Handling
 
@@ -436,19 +593,9 @@ Each error includes: unique `errorId` (UUID), `code`, `statusCode` (HTTP), `mcpC
 
 ## Process Error Handling
 
-The framework handles graceful shutdown (SIGINT, SIGTERM) but delegates process-level error
-handling to consumers. Add these handlers in your server entry point:
-
-```typescript
-process.on('unhandledRejection', (reason) => {
-  logger.error('Unhandled rejection: %s', reason);
-});
-
-process.on('uncaughtException', (error) => {
-  logger.error('Uncaught exception: %s', error.message);
-  process.exit(1);
-});
-```
+The framework handles SIGINT and SIGTERM with a graceful shutdown. After an unhandled rejection or an
+uncaught exception, it logs the error, shuts down gracefully and exits with code 1. The `shutdown`
+option sets the signals, the timeout, and whether a shutdown that takes too long forces the exit.
 
 ## Tech Stack
 
@@ -457,10 +604,11 @@ process.on('uncaughtException', (error) => {
 | Technology | Version | Purpose |
 |------------|---------|---------|
 | TypeScript | ^5.0 | Strict mode, ES2022 target, `exactOptionalPropertyTypes`, `verbatimModuleSyntax` |
-| Node.js | ≥20.0.0 | Runtime (ESM, `node:` built-ins) |
-| `@modelcontextprotocol/sdk` | ^1.27.1 | MCP Protocol SDK — tools, resources, prompts, transports |
-| Express | ^5.2.1 | HTTP/HTTPS transport (lazy-loaded, see DD-018) |
-| Zod | ^3.25.0 | Runtime schema validation for tool inputs and config |
+| Node.js | `^22.23.4`, `^24.22.1`, `>=26.12.1` | Runtime (ESM, `node:` built-ins) |
+| `@modelcontextprotocol/sdk` | ^1.32.2 | MCP Protocol SDK — tools, resources, prompts, transports |
+| Express | ^5.2.1 | HTTP/HTTPS transport (lazy-loaded) |
+| Zod | ^4.6.7 | Runtime schema validation for tool inputs and config |
+| `jose` | ^6.2.3 | JWT verification and client assertions |
 
 ### Security & Middleware
 
@@ -474,20 +622,21 @@ process.on('uncaughtException', (error) => {
 
 | Technology | Version | Purpose |
 |------------|---------|---------|
-| `@opentelemetry/sdk-node` | ^0.219.0 | OTEL SDK orchestration |
+| `@opentelemetry/sdk-node` | 0.221.0 | OTEL SDK orchestration |
 | `@opentelemetry/api` | ^1.9.0 | Tracing API, span context |
-| `@opentelemetry/sdk-metrics` | ^2.6.0 | Metrics collection & export |
-| `@opentelemetry/instrumentation-http` | ^0.219.0 | Automatic HTTP span instrumentation |
-| `@opentelemetry/instrumentation-express` | ^0.61.0 | Automatic Express route instrumentation |
-| `@opentelemetry/exporter-prometheus` | ^0.219.0 | Prometheus `/metrics` endpoint |
-| `@opentelemetry/exporter-trace-otlp-http` | ^0.219.0 | OTLP trace export (Jaeger, Grafana, etc.) |
+| `@opentelemetry/sdk-metrics` | 2.10.0 | Metrics collection & export |
+| `@opentelemetry/instrumentation-http` | 0.221.0 | Automatic HTTP span instrumentation |
+| `@opentelemetry/instrumentation-express` | 0.69.0 | Automatic Express route instrumentation |
+| `@opentelemetry/exporter-prometheus` | 0.221.0 | Prometheus `/metrics` endpoint |
+| `@opentelemetry/exporter-trace-otlp-http` | 0.221.0 | OTLP trace export (Jaeger, Grafana, etc.) |
+| `@opentelemetry/exporter-metrics-otlp-http` | 0.221.0 | OTLP metric export |
 
 ### Configuration & Utilities
 
 | Technology | Version | Purpose |
 |------------|---------|---------|
 | dotenv | ^17.3.1 | `.env` file loading |
-| smol-toml | ^1.3.1 | TOML config file parsing |
+| smol-toml | ^1.9.1 | TOML config file parsing |
 | yaml | ^2.7.1 | YAML config file parsing |
 
 > **Note**: Express, Zod, and the MCP SDK are regular **dependencies**, installed automatically.

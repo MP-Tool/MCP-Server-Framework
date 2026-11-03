@@ -4,8 +4,8 @@
  * Interface definition for session CRUD storage and lifecycle management.
  *
  * Contains NO implementation — the built-in in-memory implementation is in
- * `in-memory-store.ts`. Consumers can implement this interface with Redis,
- * PostgreSQL, or another shared backend for horizontal scaling.
+ * `in-memory-store.ts`. Consumers can implement this interface, for example to mirror session
+ * metadata elsewhere. A session holds its live connection, so it stays with the instance serving it.
  *
  * @module server/session/session-store
  */
@@ -50,17 +50,17 @@ export interface SessionStats {
  * The built-in {@link InMemorySessionStore} uses a `Map` and is
  * suitable for single-instance deployments.
  *
- * For horizontal scaling across multiple server instances, implement
- * this interface with a shared backend (e.g., Redis, PostgreSQL).
+ * A session holds its live connection, so it stays with the instance serving it. A custom
+ * implementation can mirror session metadata elsewhere, such as for an overview across instances.
  *
  * @example Custom implementation
  * ```typescript
- * class RedisSessionStore implements SessionStore {
- *   // ... implement all methods with Redis as the backend
+ * class MirroringSessionStore implements SessionStore {
+ *   // ... implement all methods, keeping sessions in memory and metadata in your backend
  * }
  *
  * const manager = new SessionManagerImpl({
- *   store: new RedisSessionStore(redisClient),
+ *   store: new MirroringSessionStore(backend),
  * });
  * ```
  */

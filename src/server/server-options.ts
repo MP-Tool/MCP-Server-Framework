@@ -118,12 +118,12 @@ export interface ReadinessConfig {
  *   },
  * });
  *
- * // Custom session store for horizontal scaling
+ * // Custom session store, e.g. to mirror session metadata elsewhere
  * createServer({
  *   name: 'my-server',
  *   version: '1.0.0',
  *   transport: { mode: 'http' },
- *   session: { store: new RedisSessionStore() },
+ *   session: { store: new MirroringSessionStore() },
  * });
  * ```
  *
@@ -170,9 +170,9 @@ export interface SessionConfigOptions {
   /**
    * Custom session store implementation.
    *
-   * When provided, replaces the built-in in-memory session store.
-   * Useful for horizontal scaling with Redis, PostgreSQL, or another
-   * shared backend.
+   * When provided, replaces the built-in in-memory session store. A session holds its live
+   * connection, so it stays with the instance serving it; a custom store can mirror its
+   * metadata elsewhere.
    *
    * @default InMemorySessionStore
    */
