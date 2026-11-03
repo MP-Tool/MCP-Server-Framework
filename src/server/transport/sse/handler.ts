@@ -77,6 +77,9 @@ export class SseRequestHandler {
     if (refuseWhenFull(this.sessionManager, "sse", res, logger)) return;
 
     try {
+      // Created before the stream starts: afterwards a failure could not be answered anymore.
+      const mcpSession = this.sessionFactory();
+
       // Create our custom SSE transport
       const transport = new SseTransport(messageEndpoint, res);
 
@@ -85,9 +88,6 @@ export class SseRequestHandler {
 
       // Get the sessionId that was sent to the client in the endpoint event
       const sessionId = transport.sessionId;
-
-      // Create MCP session instance
-      const mcpSession = this.sessionFactory();
 
       // IMPORTANT: Create unified session BEFORE connecting MCP session!
       const session = registerSession(
