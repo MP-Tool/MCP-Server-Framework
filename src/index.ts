@@ -386,6 +386,7 @@ export {
   interpolate,
   type MessageParams,
   durationSchema,
+  caseInsensitiveEnum,
 } from "./utils/index.js";
 
 export { iconFromFile } from "./mcp/icon.js";

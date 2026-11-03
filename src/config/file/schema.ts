@@ -32,6 +32,7 @@ import {
   parseDuration,
   DURATION_REGEX,
 } from "../../utils/string-helpers.js";
+import { caseInsensitiveEnum } from "../../utils/zod-helpers.js";
 
 // ============================================================================
 // Types & Constants
@@ -105,7 +106,7 @@ export interface ConfigFileResult {
 const transportSection = z
   .strictObject({
     /** Transport mode: 'stdio', 'http', or 'https' */
-    mode: z.enum(["stdio", "http", "https"]),
+    mode: caseInsensitiveEnum(["stdio", "http", "https"]),
     /** Port to listen on */
     port: z.number().int().min(1).max(65535),
     /** Host to bind to */
@@ -156,7 +157,7 @@ const securitySection = z
     /** Content Security Policy: custom string, or 'false' to disable */
     helmet_csp: z.string().min(1),
     /** X-Frame-Options: DENY or SAMEORIGIN */
-    helmet_frame_options: z.enum(["DENY", "SAMEORIGIN"]),
+    helmet_frame_options: caseInsensitiveEnum(["DENY", "SAMEORIGIN"]),
     /** Maximum request body size for express.json() (e.g. '1mb', '500kb') */
     body_size_limit: z.string().regex(BYTE_SIZE_REGEX),
   })
@@ -176,9 +177,9 @@ const sessionSection = z
 const loggingSection = z
   .strictObject({
     /** Log level */
-    level: z.enum(["trace", "debug", "info", "warn", "error"]),
+    level: caseInsensitiveEnum(["trace", "debug", "info", "warn", "error"]),
     /** Log format */
-    format: z.enum(["text", "json"]),
+    format: caseInsensitiveEnum(["text", "json"]),
     /** Include RFC 3339 timestamps in text log output */
     timestamp: z.boolean(),
     /** Include component name in text log output */
@@ -188,7 +189,7 @@ const loggingSection = z
     /** Path to a dedicated audit-log file (JSON Lines), parallel to normal logs */
     audit_file: z.string().min(1),
     /** Per-tool-call audit request/result depth (scrubbed): 'off' | 'summary' | 'full' */
-    audit_tool_io: z.enum(["off", "summary", "full"]),
+    audit_tool_io: caseInsensitiveEnum(["off", "summary", "full"]),
     /** Maximum log file size before rotation (e.g. "10mb", "500kb") */
     max_file_size: z.string().regex(BYTE_SIZE_REGEX),
     /** Maximum number of rotated log files to keep */
@@ -234,7 +235,7 @@ const authProviderSection = z
     /** Whether this provider is active. Defaults to true when omitted. */
     enabled: z.boolean(),
     /** Provider kind. Inferred from the table key when omitted (`google`/`github` presets, else `oidc`). */
-    type: z.enum(["google", "github", "oidc"]),
+    type: caseInsensitiveEnum(["google", "github", "oidc"]),
     /** OAuth client ID (alias of `client_id`). */
     id: z.string().min(1),
     /** OAuth client ID. */

@@ -6,6 +6,7 @@
  * coercion behavior for common patterns:
  *
  * - Boolean env vars (`"true"` / `"false"` strings)
+ * - Enum settings in any case (`"INFO"` → `"info"`)
  * - Comma-separated lists (`"a,b,c"` → `string[]`)
  *
  * @module utils/zod-helpers
@@ -77,6 +78,31 @@ export function booleanFromEnv(defaultValue: boolean) {
  */
 export function optionalBooleanFromEnv() {
   return strictEnvBoolean().optional();
+}
+
+// ============================================================================
+// Enums
+// ============================================================================
+
+/**
+ * Zod schema for a setting with fixed options, accepted in any case and normalized to the option's
+ * own spelling. A setting from a shared environment or someone else's config file has no reason to
+ * follow our spelling, and `level: INFO` is no different from `level: info`.
+ *
+ * @param options - The options, in the spelling the framework works with
+ * @returns Zod schema that accepts `string` and outputs one of the options
+ *
+ * @example
+ * ```typescript
+ * // In env schema:
+ * LOG_LEVEL: caseInsensitiveEnum(['trace', 'debug', 'info', 'warn', 'error']).default('info'),
+ * ```
+ */
+export function caseInsensitiveEnum<const TOptions extends readonly [string, ...string[]]>(options: TOptions) {
+  return z
+    .string()
+    .transform((val) => options.find((option) => option.toLowerCase() === val.toLowerCase()) ?? val)
+    .pipe(z.enum(options));
 }
 
 // ============================================================================

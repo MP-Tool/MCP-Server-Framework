@@ -203,6 +203,7 @@ here when you upgrade from 1.2.
 - An invalid `OTEL_METRIC_EXPORT_INTERVAL` is reported as a configuration error, naming the variable, instead of failing the start with a raw error.
 - HTTPS starts with the `tls` option alone and with `MCP_TLS_*` or `[transport.tls]` alone. `tls` is optional: without it the paths come from the configuration, and without any the server refuses to start.
 - `MCP_MAX_SESSIONS`, `[session] max_sessions` and `session.maxSessions` below 200 are valid. A transport limit that is not set follows the global one (legacy SSE stays at 50 at most).
+- Every setting with fixed options accepts them in any case, in the environment and in the config file: `LOG_LEVEL=INFO`, `level: INFO` or `MCP_HELMET_FRAME_OPTIONS=deny` (MP-Tool/komodo-mcp-server#191). `caseInsensitiveEnum` is available for a consumer's own settings.
 
 ### Changed
 

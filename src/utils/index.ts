@@ -24,4 +24,4 @@ export {
 export { interpolate, type MessageParams } from "./string-helpers.js";
 
 // Re-export Zod schema helpers
-export { booleanFromEnv, optionalBooleanFromEnv, durationSchema } from "./zod-helpers.js";
+export { booleanFromEnv, optionalBooleanFromEnv, durationSchema, caseInsensitiveEnum } from "./zod-helpers.js";

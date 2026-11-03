@@ -17,6 +17,7 @@ import {
   byteSizeSchema,
   durationSchema,
   optionalDurationSchema,
+  caseInsensitiveEnum,
 } from "../utils/zod-helpers.js";
 import { BYTE_SIZE_REGEX, stripTrailingSlashes } from "../utils/string-helpers.js";
 // Safe direction: `errors/` imports nothing from `config/`, so this cannot recreate the
@@ -89,7 +90,7 @@ export const frameworkEnvSchema = z
     VERSION: z.string().default(VERSION),
 
     /** Node environment (development, production, test) */
-    NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
+    NODE_ENV: caseInsensitiveEnum(["development", "production", "test"]).default("development"),
 
     // ==========================================================================
     // MCP Transport Settings
@@ -102,7 +103,7 @@ export const frameworkEnvSchema = z
     MCP_PORT: z.coerce.number().int().min(1).max(65535).default(8000),
 
     /** Transport mode: 'stdio' for CLI, 'http' for HTTP, 'https' for HTTPS with TLS (default: stdio) */
-    MCP_TRANSPORT: z.enum(["stdio", "http", "https"]).default("stdio"),
+    MCP_TRANSPORT: caseInsensitiveEnum(["stdio", "http", "https"]).default("stdio"),
 
     /**
      * Public base URL of this server (scheme + host + optional port), e.g.
@@ -278,7 +279,7 @@ export const frameworkEnvSchema = z
      *
      * @default 'DENY'
      */
-    MCP_HELMET_FRAME_OPTIONS: z.enum(["DENY", "SAMEORIGIN"]).default("DENY"),
+    MCP_HELMET_FRAME_OPTIONS: caseInsensitiveEnum(["DENY", "SAMEORIGIN"]).default("DENY"),
 
     // ==========================================================================
     // Authentication
@@ -485,10 +486,10 @@ export const frameworkEnvSchema = z
     // ==========================================================================
 
     /** Log level (trace, debug, info, warn, error) */
-    LOG_LEVEL: z.enum(["trace", "debug", "info", "warn", "error"]).default("info"),
+    LOG_LEVEL: caseInsensitiveEnum(["trace", "debug", "info", "warn", "error"]).default("info"),
 
     /** Log format (text, json) */
-    LOG_FORMAT: z.enum(["text", "json"]).default("text"),
+    LOG_FORMAT: caseInsensitiveEnum(["text", "json"]).default("text"),
 
     /** Include RFC 3339 timestamps in text log output (default: false) */
     LOG_TIMESTAMP: booleanFromEnv(false),
@@ -513,7 +514,7 @@ export const frameworkEnvSchema = z
      * - `summary` (default) — scrubbed request args + a result summary (isError / counts).
      * - `full` — additionally the scrubbed, size-bounded result `structuredContent`.
      */
-    LOG_AUDIT_TOOL_IO: z.enum(["off", "summary", "full"]).default("summary"),
+    LOG_AUDIT_TOOL_IO: caseInsensitiveEnum(["off", "summary", "full"]).default("summary"),
 
     /**
      * Maximum size of a single log file before rotation.
