@@ -27,8 +27,25 @@ import type { ClientMetadataPolicy, OAuthProviderConfig, RegisteredClient } from
 import { MIN_CLIENT_SECRET_LENGTH } from "./oauth/client-credentials.js";
 import { parsePublicKeys, type PublicJwk } from "./oauth/client-keys.js";
 import { errorMessage } from "../../utils/error-helpers.js";
+import { isLoopbackBindAddress } from "../../utils/string-helpers.js";
+import { ConfigurationError } from "../../errors/index.js";
+import type { AuthOptions } from "./types.js";
 
 const logger = baseLogger.child({ component: "auth-config" });
+
+const AuthDefaultMessages = {
+  NO_WAY_TO_SIGN_IN:
+    "Authentication is on, but nobody could sign in: no provider ([auth.providers.*], MCP_AUTH_OIDC_*) and no " +
+    "client ([auth.clients.*], MCP_AUTH_SERVICE_CLIENT_*) is configured. Configure one, or set " +
+    "MCP_AUTH_ENABLED=false to run without authentication.",
+  AUTH_OPTION_MISSING:
+    "Authentication is switched on (MCP_AUTH_ENABLED or [auth].enabled), but this server was started without " +
+    "the `auth` option, so it would run without any. Pass `auth` to createServer(), or set MCP_AUTH_ENABLED=false.",
+  OPEN_ON_NETWORK:
+    "This server would listen on %s without authentication, open to anyone who can reach it. Pass the `auth` " +
+    "option to createServer(), bind to 127.0.0.1, or set MCP_AUTH_ENABLED=false if that is what you want.",
+  RUNNING_OPEN: "Running without authentication on %s: anyone who can reach this address can use the server.",
+} as const;
 
 /**
  * Declarative, transport-agnostic description of one upstream OAuth provider.
@@ -273,23 +290,52 @@ export function toRegisteredClients(
 }
 
 /**
+ * Refuses to start an HTTP server whose authentication is not what its settings ask for, so that
+ * no server ends up open by accident:
+ * - auth switched on, but no `auth` option to enforce it: an error
+ * - no `auth` option and no decision either, on an address others can reach: an error
+ * - running open by decision, or on loopback: a warning
+ *
+ * @param auth - The server's `auth` option; `enabled: false` counts as the decision to run open
+ * @throws {@link ConfigurationError} in the first two cases
+ */
+export function assertHttpAuthDecision(auth: Pick<AuthOptions, "enabled"> | undefined): void {
+  if (auth && auth.enabled !== false) return;
+
+  const config = getFrameworkConfig();
+  const decision = config.MCP_AUTH_ENABLED ?? getRawAuthConfig()?.enabled ?? auth?.enabled;
+  if (decision === true) {
+    throw ConfigurationError.invalid(AuthDefaultMessages.AUTH_OPTION_MISSING);
+  }
+  if (decision === undefined && !isLoopbackBindAddress(config.MCP_BIND_HOST)) {
+    throw ConfigurationError.invalid(AuthDefaultMessages.OPEN_ON_NETWORK.replace("%s", config.MCP_BIND_HOST));
+  }
+  logger.warn(AuthDefaultMessages.RUNNING_OPEN, config.MCP_BIND_HOST);
+}
+
+/**
  * Resolve the framework `[auth]` config section into a {@link ResolvedAuthConfig}.
  *
  * The master switch precedence is: `MCP_AUTH_ENABLED` (env var, or `.env` file via
- * {@link getFrameworkConfig}) → `[auth].enabled` file flag → `options.defaultEnabled`,
- * falling back to "enabled when at least one provider is configured" when
- * `defaultEnabled` is omitted. Providers come from the `[auth.providers.*]` tables,
- * pre-registered clients from `[auth.clients.*]` plus the `MCP_AUTH_SERVICE_CLIENT_*`
- * environment shorthand (which wins over a file client of the same id).
+ * {@link getFrameworkConfig}) → `[auth].enabled` file flag → on. Providers come from the
+ * `[auth.providers.*]` tables, pre-registered clients from `[auth.clients.*]` plus the
+ * `MCP_AUTH_SERVICE_CLIENT_*` environment shorthand (which wins over a file client of the same id).
  *
- * @param options.defaultEnabled - Overrides the final fallback used when neither the
- *   env var nor the config file set `enabled` explicitly. Omit to keep the framework's
- *   generic default (on only when a provider is configured). Pass `true` for consumers
- *   that always offer a non-provider login method (e.g. local username/password), for
- *   which "no providers configured" doesn't mean "no way to log in".
+ * Auth that is on needs a way to sign in, or nobody could use the server: a provider, a client, or
+ * a login of the server's own (`ownLogin`). Without one this throws. On stdio, where auth does not
+ * apply, it reports auth as off instead.
+ *
+ * @param options.ownLogin - The server offers a login of its own (e.g. local username/password),
+ *   so "no providers configured" doesn't mean "no way to log in".
+ * @param options.defaultEnabled - Pass `false` to keep auth off unless it is switched on through
+ *   the env var or the config file.
  * @returns The resolved auth configuration
+ * @throws {@link ConfigurationError} when auth is on and there is no way to sign in
  */
-export function resolveAuthConfig(options?: { readonly defaultEnabled?: boolean }): ResolvedAuthConfig {
+export function resolveAuthConfig(options?: {
+  readonly ownLogin?: boolean;
+  readonly defaultEnabled?: false;
+}): ResolvedAuthConfig {
   const raw = getRawAuthConfig();
   const config = getFrameworkConfig();
 
@@ -308,10 +354,6 @@ export function resolveAuthConfig(options?: { readonly defaultEnabled?: boolean 
   }
   const providers = toOAuthProviderConfigs(providerTable);
 
-  const envEnabled = config.MCP_AUTH_ENABLED;
-  const fallback = options?.defaultEnabled ?? providers.length > 0;
-  const enabled = envEnabled ?? raw?.enabled ?? fallback;
-
   const clientTable: Record<string, AuthClientInput> = { ...raw?.clients };
   if (config.MCP_AUTH_SERVICE_CLIENT_ID) {
     clientTable[config.MCP_AUTH_SERVICE_CLIENT_ID] = {
@@ -323,6 +365,15 @@ export function resolveAuthConfig(options?: { readonly defaultEnabled?: boolean 
     };
   }
 
+  const clients = toRegisteredClients(clientTable);
+
+  const switchedOn = config.MCP_AUTH_ENABLED ?? raw?.enabled ?? options?.defaultEnabled ?? true;
+  const canSignIn = options?.ownLogin === true || providers.length > 0 || clients.length > 0;
+  if (switchedOn && !canSignIn && config.MCP_TRANSPORT !== "stdio") {
+    throw ConfigurationError.invalid(AuthDefaultMessages.NO_WAY_TO_SIGN_IN);
+  }
+  const enabled = switchedOn && (canSignIn || config.MCP_TRANSPORT !== "stdio");
+
   const metadataHosts = config.MCP_AUTH_CLIENT_METADATA_HOSTS;
   const clientMetadata: ClientMetadataPolicy | false = config.MCP_AUTH_CLIENT_METADATA
     ? { ...(metadataHosts && metadataHosts.length > 0 && { allowedHosts: [...metadataHosts] }) }
@@ -331,7 +382,7 @@ export function resolveAuthConfig(options?: { readonly defaultEnabled?: boolean 
   return {
     enabled,
     providers,
-    clients: toRegisteredClients(clientTable),
+    clients,
     clientMetadata,
     dpop: config.MCP_AUTH_DPOP,
     apiKeyHeader: config.MCP_AUTH_API_KEY_HEADER,

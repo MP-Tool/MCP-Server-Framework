@@ -399,6 +399,14 @@ export function isLocalHost(host: string): boolean {
 }
 
 /**
+ * Check if an address to bind to is a loopback address. A bind address has IPv6 without the
+ * brackets of a URL or a `Host` header.
+ */
+export function isLoopbackBindAddress(address: string): boolean {
+  return address.trim() === "::1" || isLocalHost(address);
+}
+
+/**
  * Removes trailing slash characters from a string.
  *
  * Uses a linear scan instead of regex to avoid polynomial ReDoS

@@ -30,13 +30,14 @@ import { initializeTelemetry, shutdownTelemetry } from "../telemetry/index.js";
 import { DEFAULT_SHUTDOWN_CONFIG } from "./lifecycle.js";
 import type { McpSessionFactory } from "./session/session-factory.js";
 import { getFrameworkConfig } from "../config/index.js";
-import { isLocalHost } from "../utils/string-helpers.js";
+import { isLocalHost, isLoopbackBindAddress } from "../utils/string-helpers.js";
 import { applyConfigOverrides, setConfigLogger } from "../config/config-cache.js";
 import { flushStartupMessages } from "../config/startup-messages.js";
 import { isFullOAuthProvider } from "./auth/types.js";
 import { getDynamicResourceRegistry } from "../mcp/capabilities/resources/index.js";
 import { initializeAuditLog, resolveAuditFilePath } from "../logger/audit/index.js";
 import { errorMessage, toError } from "../utils/error-helpers.js";
+import { assertHttpAuthDecision } from "./auth/auth-config.js";
 
 // ============================================================================
 // Constants
@@ -253,6 +254,10 @@ export class McpServerInstance implements ServerInstance {
       flushStartupMessages({ warn: (msg) => logger.warn(msg), error: (msg) => logger.error(msg) });
 
       logger.info(RuntimeLogMessages.SERVER_STARTING);
+
+      if (this.transportMode !== "stdio") {
+        assertHttpAuthDecision(this.options.auth);
+      }
 
       // Initialize telemetry BEFORE lifecycle hooks so that consumer
       // API calls in onStarting() are already instrumented (DD-018).
@@ -728,7 +733,7 @@ export class McpServerInstance implements ServerInstance {
         config.MCP_BASE_URL === undefined &&
         auth.issuerUrl &&
         isLocalHost(auth.issuerUrl.hostname) &&
-        !isLocalHost(config.MCP_BIND_HOST)
+        !isLoopbackBindAddress(config.MCP_BIND_HOST)
       ) {
         logger.warn(RuntimeLogMessages.AUTH_ISSUER_NOT_REACHABLE, auth.issuerUrl.origin, config.MCP_BIND_HOST);
       }
