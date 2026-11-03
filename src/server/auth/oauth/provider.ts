@@ -164,10 +164,7 @@ export interface OAuth2ProviderConfig extends OAuthProviderConfigBase {
 
 /** Discriminated union of all provider configurations accepted by {@link createOAuthProvider}. */
 export type OAuthProviderConfig =
-  | GithubProviderConfig
-  | GoogleProviderConfig
-  | OidcProviderConfig
-  | OAuth2ProviderConfig;
+  GithubProviderConfig | GoogleProviderConfig | OidcProviderConfig | OAuth2ProviderConfig;
 
 /** A preset-backed config (everything except the explicit-endpoint `oauth2`). */
 type PresetProviderConfig = GithubProviderConfig | GoogleProviderConfig | OidcProviderConfig;

@@ -440,8 +440,7 @@ export interface ResourceTemplateDefinition<TInput extends z.ZodObject = z.ZodOb
  * ```
  */
 export type ResourceDefinition<TInput extends z.ZodObject = z.ZodObject> =
-  | ResourceStaticDefinition
-  | ResourceTemplateDefinition<TInput>;
+  ResourceStaticDefinition | ResourceTemplateDefinition<TInput>;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Resource Type Guards

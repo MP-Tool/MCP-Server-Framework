@@ -305,6 +305,7 @@ here when you upgrade from 1.2.
   pins its own dependencies exactly, so any range lets a second copy back in, and its types then no longer fit.
 - `@types/express` is a regular dependency: the public `.d.ts` files import `express`, so a consumer without it and
   with `skipLibCheck: false` got `TS7016` errors.
+- `prettier` 3.9.10 (dev only).
 
 ## [1.2.0] - feat: fail-closed secret scrubbing, unified auth factories, anonymous scope gating, server branding
 

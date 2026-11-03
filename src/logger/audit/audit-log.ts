@@ -286,7 +286,7 @@ export function logAuditEvent(event: AuditEvent): void {
   }
 
   try {
-    for (let offset = 0; offset < data.length; ) {
+    for (let offset = 0; offset < data.length;) {
       offset += writeSync(target, data, offset);
     }
     bytesWritten += data.length;
