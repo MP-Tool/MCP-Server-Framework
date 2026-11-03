@@ -160,23 +160,7 @@ function applyServerTimeouts(server: Server): void {
  * @returns Running HTTP server instance
  */
 export function startHttpServer(app: Application, options: HttpServerOptions = {}): Promise<Server> {
-  const { port, bindHost } = resolveOptions(options);
-
-  return new Promise<Server>((resolve, reject) => {
-    const server = createHttpServer(app);
-    applyServerTimeouts(server);
-
-    server.on("error", (error: NodeJS.ErrnoException) => {
-      reject(handleServerError(error, port, bindHost));
-    });
-
-    server.listen(port, bindHost, () => {
-      // @node-api — server.address() returns string | AddressInfo | null; inside listen() callback it is always AddressInfo
-      const addr = server.address() as AddressInfo;
-      logger.info(LogMessages.HTTP_LISTENING, addr.address, addr.port);
-      resolve(server);
-    });
-  });
+  return listen(createHttpServer(app), resolveOptions(options), LogMessages.HTTP_LISTENING);
 }
 
 // ============================================================================
@@ -195,22 +179,32 @@ export function startHttpServer(app: Application, options: HttpServerOptions = {
  * @returns Running HTTPS server instance
  */
 export function startHttpsServer(app: Application, options: HttpsServerOptions): Promise<Server> {
-  const { port, bindHost } = resolveOptions(options);
-
   const credentials = readTlsCredentials(options.tls);
+  const server = createHttpsServer({ ...credentials, minVersion: "TLSv1.2" }, app);
+  return listen(server, resolveOptions(options), LogMessages.HTTPS_LISTENING);
+}
+
+// ============================================================================
+// Listening
+// ============================================================================
+
+/** Starts a server listening; resolves once it accepts connections. */
+function listen(
+  server: Server,
+  { port, bindHost }: { readonly port: number; readonly bindHost: string },
+  listeningMessage: string,
+): Promise<Server> {
+  applyServerTimeouts(server);
 
   return new Promise<Server>((resolve, reject) => {
-    const server = createHttpsServer({ ...credentials, minVersion: "TLSv1.2" }, app);
-    applyServerTimeouts(server);
-
     server.on("error", (error: NodeJS.ErrnoException) => {
       reject(handleServerError(error, port, bindHost));
     });
 
     server.listen(port, bindHost, () => {
-      // @node-api — server.address() returns string | AddressInfo | null; inside listen() callback it is always AddressInfo
+      // @node-api — server.address() returns string | AddressInfo | null; inside listen() callback it's always AddressInfo
       const addr = server.address() as AddressInfo;
-      logger.info(LogMessages.HTTPS_LISTENING, addr.address, addr.port);
+      logger.info(listeningMessage, addr.address, addr.port);
       resolve(server);
     });
   });

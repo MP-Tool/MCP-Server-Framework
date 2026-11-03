@@ -356,6 +356,7 @@ Nothing to change in your code, but you may notice these. The details are in the
 - Workflow checkouts no longer keep the token in the git config, since none of them pushes, and release notes no longer link
   to an `examples/` directory that does not exist.
 - Removed more code nothing reaches, found by `knip`: `isSdkInitialized`, `resetServerMetrics`, `createServerMetrics`, `TELEMETRY_ENV_VARS`, `getContextValue`, `hasContext`, `withDpopKey`, and re-exports that were only kept alive by the larger public API.
+- The package build skips `__tests__` entirely: only `*.test.ts` was excluded, so a local test helper would have shipped with `npm pack`. The HTTP and HTTPS servers share one `listen()`.
 
 ### Dependencies
 
