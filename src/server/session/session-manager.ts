@@ -12,7 +12,8 @@
 
 import { getFrameworkConfig } from "../../config/index.js";
 import { resolveSessionLimits } from "../../config/env.js";
-import { logger as baseLogger, mcpLogger } from "../../logger/index.js";
+import { logger as baseLogger } from "../../logger/index.js";
+import { mcpLogger } from "../../logger/mcp-logger.js";
 
 import type { TransportType } from "../transport/transport-context.js";
 import type { Session, ReadonlySession, SessionCloseReason, CreateSessionOptions } from "./session.js";

@@ -26,7 +26,8 @@ import {
 import { once } from "../../../utils/once.js";
 import type { SessionFactory } from "../types.js";
 import { createSessionScopedEventStore } from "./session-scoped-event-store.js";
-import { JsonRpcErrorCode, HttpStatus, TransportErrorMessage } from "../../../errors/index.js";
+import { JsonRpcErrorCode, HttpStatus } from "../../../errors/index.js";
+import { TransportErrorMessage } from "../../../errors/core/messages.js";
 import { logger as baseLogger } from "../../../logger/index.js";
 import { TRANSPORT_LOG_COMPONENTS, MCP_HEADERS, SESSION_ID_QUERY_PARAMS } from "../constants.js";
 import { startSseKeepalive } from "../sse-keepalive.js";

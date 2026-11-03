@@ -14,7 +14,8 @@
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { PingRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { logger as baseLogger, mcpLogger } from "../../logger/index.js";
+import { logger as baseLogger } from "../../logger/index.js";
+import { mcpLogger } from "../../logger/mcp-logger.js";
 import type { PingHandler } from "../types/index.js";
 import { errorMessage } from "../../utils/error-helpers.js";
 

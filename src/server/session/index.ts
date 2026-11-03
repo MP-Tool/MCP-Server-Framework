@@ -33,8 +33,6 @@
 
 export type { TransportType, TransportContext } from "../transport/transport-context.js";
 
-export { createTransportContext } from "../transport/transport-context.js";
-
 // ============================================================================
 // Auth Context (auth/)
 // ============================================================================
@@ -57,7 +55,7 @@ export type {
   CreateSessionOptions,
 } from "./session.js";
 
-export { createSession, SESSION_STATES, SESSION_CLOSE_REASONS } from "./session.js";
+export { SESSION_STATES, SESSION_CLOSE_REASONS } from "./session.js";
 
 // ============================================================================
 // Session Manager
@@ -81,16 +79,10 @@ export type { SessionStore } from "./session-store.js";
 export { InMemorySessionStore } from "./in-memory-store.js";
 
 // ============================================================================
-// Session Housekeeper (internal building block, exposed for advanced use)
-// ============================================================================
-
-export { SessionHousekeeper, type HousekeeperConfig, type CloseSessionCallback } from "./session-housekeeper.js";
-
-// ============================================================================
 // MCP Session (per-client SDK wrapper)
 // ============================================================================
 
-export { McpSession, type McpSessionOptions, type CloseCallback, type ErrorCallback } from "./mcp-session.js";
+export { McpSession } from "./mcp-session.js";
 
 // ============================================================================
 // MCP Session Factory

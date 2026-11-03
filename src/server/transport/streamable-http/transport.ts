@@ -28,7 +28,8 @@ import type { EventStore } from "@modelcontextprotocol/sdk/server/streamableHttp
 
 import type { SessionManager } from "../../session/index.js";
 import type { SessionFactory } from "../types.js";
-import { HttpStatus, TransportErrorMessage, JsonRpcErrorCode } from "../../../errors/index.js";
+import { HttpStatus, JsonRpcErrorCode } from "../../../errors/index.js";
+import { TransportErrorMessage } from "../../../errors/core/messages.js";
 import { logger as baseLogger } from "../../../logger/index.js";
 import { TRANSPORT_LOG_COMPONENTS } from "../constants.js";
 

@@ -13,7 +13,8 @@
 
 import type { Request, Response } from "express";
 import { SseTransport } from "./transport.js";
-import { JsonRpcErrorCode, HttpStatus, TransportErrorMessage } from "../../../errors/index.js";
+import { JsonRpcErrorCode, HttpStatus } from "../../../errors/index.js";
+import { TransportErrorMessage } from "../../../errors/core/messages.js";
 import { logger as baseLogger } from "../../../logger/index.js";
 import type { SessionFactory } from "../types.js";
 import { TRANSPORT_LOG_COMPONENTS } from "../constants.js";

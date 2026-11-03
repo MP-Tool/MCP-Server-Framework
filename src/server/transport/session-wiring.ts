@@ -13,7 +13,8 @@
 import type { Request, Response } from "express";
 import { createAuthContext } from "../auth/index.js";
 import type { AuthContext } from "../auth/index.js";
-import { HttpStatus, JsonRpcErrorCode, TransportErrorMessage } from "../../errors/index.js";
+import { HttpStatus, JsonRpcErrorCode } from "../../errors/index.js";
+import { TransportErrorMessage } from "../../errors/core/messages.js";
 import { SESSION_CLOSE_REASONS } from "../session/index.js";
 import type {
   CreateSessionOptions,

@@ -14,7 +14,8 @@ import type { Request, Response, NextFunction } from "express";
 import { getFrameworkConfig, type FrameworkEnvConfig } from "../../config/index.js";
 import { registerCacheReset } from "../../config/config-cache.js";
 import { isLocalHost } from "../../utils/string-helpers.js";
-import { HttpStatus, JsonRpcErrorCode, TransportErrorMessage } from "../../errors/index.js";
+import { HttpStatus, JsonRpcErrorCode } from "../../errors/index.js";
+import { TransportErrorMessage } from "../../errors/core/messages.js";
 import { logSecurityEvent, truncateForLog } from "./logging.js";
 import { sendJsonRpcError } from "../transport/json-rpc-response.js";
 

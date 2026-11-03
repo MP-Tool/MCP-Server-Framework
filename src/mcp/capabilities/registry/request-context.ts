@@ -15,7 +15,7 @@ import type { ServerNotification, ServerRequest } from "@modelcontextprotocol/sd
 import type { ToolContext } from "../../types/index.js";
 import { createProgressReporter } from "../../handlers/index.js";
 import { runWithToolContext } from "../../current-tool-context.js";
-import { mcpLogger } from "../../../logger/index.js";
+import { mcpLogger } from "../../../logger/mcp-logger.js";
 import type { LogNotificationHandler } from "../../../logger/core/index.js";
 import { withExtendedContext } from "../../../logger/core/context.js";
 import { authUsername } from "../../../utils/auth-identity.js";

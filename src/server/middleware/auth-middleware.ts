@@ -38,7 +38,8 @@ import {
   UseDpopNonceError,
   type DpopVerifier,
 } from "../auth/oauth/dpop.js";
-import { HttpStatus, JsonRpcErrorCode, TransportErrorMessage } from "../../errors/index.js";
+import { HttpStatus, JsonRpcErrorCode } from "../../errors/index.js";
+import { TransportErrorMessage } from "../../errors/core/messages.js";
 import { logger as baseLogger } from "../../logger/index.js";
 import { logSecurityEvent } from "./logging.js";
 import { createFailureBudget } from "./failure-budget.js";

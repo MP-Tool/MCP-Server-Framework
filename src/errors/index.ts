@@ -34,19 +34,15 @@ export {
   type ErrorCodeType,
   // HTTP
   HttpStatus,
-  ErrorCodeToHttpStatus,
   // JSON-RPC
   JsonRpcErrorCode,
   createJsonRpcError,
   type JsonRpcErrorCodeType,
   type JsonRpcErrorResponse,
   // Validation
-  VALIDATION_LIMITS,
-  REDACTED_PLACEHOLDER,
   // Base Error
   AppError,
   // Transport Error Messages
-  TransportErrorMessage,
 } from "./core/index.js";
 
 export type {
@@ -56,7 +52,6 @@ export type {
   ValidationErrorOptions,
   ValidationIssue,
   // Messages
-  TransportErrorMessageKey,
 } from "./core/index.js";
 
 // ─────────────────────────────────────────────────────────────────────────

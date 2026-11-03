@@ -11,6 +11,6 @@
 // Environment Configuration
 // ============================================================================
 
-export { type FrameworkEnvConfig, type ConfigConstraintViolation } from "./env.js";
+export { type FrameworkEnvConfig } from "./env.js";
 export { getFrameworkConfig } from "./config-cache.js";
 export { registerConfigSection, getAppConfig } from "./extensions.js";

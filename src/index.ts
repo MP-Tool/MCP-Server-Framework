@@ -84,7 +84,7 @@ export {
   InvalidDpopProofError,
   UseDpopNonceError,
 } from "./server/auth/index.js";
-export { fetchOidcDiscovery, getOidcDiscovery, clearOidcDiscoveryCache } from "./server/auth/index.js";
+export { clearOidcDiscoveryCache } from "./server/auth/index.js";
 
 // Browser-based OAuth/OIDC login (interactive, for stdio-mode servers)
 export { createBrowserOAuthLogin, deriveServerBaseUrl } from "./server/auth/index.js";
@@ -106,25 +106,18 @@ export type {
 } from "./server/auth/index.js";
 
 // Declarative OAuth config resolution (generic [auth] section → provider configs)
-export { resolveAuthConfig, toOAuthProviderConfigs, toRegisteredClients } from "./server/auth/index.js";
-export type { ResolvedAuthConfig, AuthProviderInput, AuthClientInput } from "./server/auth/index.js";
+export { resolveAuthConfig } from "./server/auth/index.js";
+export type { ResolvedAuthConfig } from "./server/auth/index.js";
 
 // Audit log (parallel JSON-Lines security/activity trail)
 export { logAuditEvent } from "./logger/audit/index.js";
 export type { AuditEvent, AuditActor, AuditCategory, AuditOutcome } from "./logger/audit/index.js";
 
-// Auth providers (re-export SDK types for consumer convenience)
-export { ProxyOAuthServerProvider } from "@modelcontextprotocol/sdk/server/auth/providers/proxyProvider.js";
-export type { ProxyOptions, ProxyEndpoints } from "@modelcontextprotocol/sdk/server/auth/providers/proxyProvider.js";
-
-// Auth context
-export { createAuthContext, ANONYMOUS_AUTH } from "./server/auth/index.js";
-
 // Auth guards
 export { requireAuth, requireScope, requireScopes, hasScope, hasAllScopes, hasAnyScope } from "./server/auth/index.js";
 
 // Auth middleware
-export { createAuthMiddleware, extractBearerToken } from "./server/middleware/index.js";
+export { createAuthMiddleware } from "./server/middleware/index.js";
 export type {
   AuthMiddlewareOptions,
   AuthTokenSource,
@@ -173,8 +166,6 @@ export type {
   DpopProofContext,
   SenderConstrainedAuthInfo,
   RequestAuthenticator,
-  OidcDiscoveryDocument,
-  OidcDiscoveryOptions,
   LoginPageRenderer,
   SelectableProvider,
   LocalLoginForm,
@@ -318,7 +309,7 @@ export type { RegistryItem, ScrubToolResultsConfig } from "./mcp/capabilities/re
 // INFRASTRUCTURE — Logger
 // ═══════════════════════════════════════════════════════════════════════════════
 
-export { Logger, logger, configureLogger, getLoggerConfig } from "./logger/index.js";
+export { logger, configureLogger } from "./logger/index.js";
 
 export type { LogLevel, LoggerInterface, LoggerConfig } from "./logger/index.js";
 
@@ -355,34 +346,15 @@ export type {
 
 export { getFrameworkConfig, registerConfigSection, getAppConfig } from "./config/index.js";
 
-export type { FrameworkEnvConfig, ConfigConstraintViolation } from "./config/index.js";
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// INFRASTRUCTURE — Telemetry
-// ═══════════════════════════════════════════════════════════════════════════════
-
-export {
-  initializeTelemetry,
-  shutdownTelemetry,
-  isTelemetryEnabled,
-  getTracer,
-  withSpan,
-  withSpanSync,
-  MCP_ATTRIBUTES,
-} from "./telemetry/index.js";
-
-export type { TelemetryConfig, SpanOptions, ServerMetrics, ServerStats } from "./telemetry/index.js";
+export type { FrameworkEnvConfig } from "./config/index.js";
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // UTILITIES
 // ═══════════════════════════════════════════════════════════════════════════════
 
 export {
-  parseEnvBoolean,
   booleanFromEnv,
   optionalBooleanFromEnv,
-  getEnvString,
-  getEnvOptional,
   interpolate,
   type MessageParams,
   durationSchema,

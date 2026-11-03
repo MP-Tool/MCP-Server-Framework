@@ -72,7 +72,8 @@ import type { StreamableHttpTransportOptions } from "../transport/streamable-htt
 import type { ReadinessConfig } from "../server-options.js";
 import type { EventStore } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { errorMessage } from "../../utils/error-helpers.js";
-import { HttpStatus, JsonRpcErrorCode, TransportErrorMessage } from "../../errors/index.js";
+import { HttpStatus, JsonRpcErrorCode } from "../../errors/index.js";
+import { TransportErrorMessage } from "../../errors/core/messages.js";
 import { sendJsonRpcError } from "../transport/json-rpc-response.js";
 
 const logger = baseLogger.child({

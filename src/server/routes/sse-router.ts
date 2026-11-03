@@ -14,7 +14,8 @@
 
 import { Router, type Request, type Response } from "express";
 import { SseRequestHandler } from "../transport/sse/handler.js";
-import { JsonRpcErrorCode, HttpStatus, TransportErrorMessage } from "../../errors/index.js";
+import { JsonRpcErrorCode, HttpStatus } from "../../errors/index.js";
+import { TransportErrorMessage } from "../../errors/core/messages.js";
 import { getFrameworkConfig } from "../../config/index.js";
 import { logger as baseLogger } from "../../logger/index.js";
 import type { SessionFactory } from "../transport/types.js";

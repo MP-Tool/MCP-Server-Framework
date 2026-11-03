@@ -7,7 +7,8 @@
 
 import rateLimit, { type RateLimitRequestHandler } from "express-rate-limit";
 import type { Request, Response, NextFunction } from "express";
-import { TransportErrorMessage, HttpStatus, JsonRpcErrorCode } from "../../errors/index.js";
+import { HttpStatus, JsonRpcErrorCode } from "../../errors/index.js";
+import { TransportErrorMessage } from "../../errors/core/messages.js";
 import { getFrameworkConfig } from "../../config/index.js";
 import { registerCacheReset } from "../../config/config-cache.js";
 import { logger as baseLogger } from "../../logger/index.js";

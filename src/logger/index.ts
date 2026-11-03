@@ -51,8 +51,6 @@ export { configureLogger, getLoggerConfig } from "./logger.js";
 // MCP Logger (notifications to connected clients)
 // =============================================================================
 
-export { mcpLogger } from "./mcp-logger.js";
-
 // =============================================================================
 // Secret Scrubbing (consumer-facing: scrub secrets out of arbitrary payloads,
 // e.g. tool output, before it leaves the server)
@@ -65,5 +63,5 @@ export type { SecretScrubberOptions, SecretScrubberConfig } from "../utils/scrub
 // Audit Trail (level-independent JSONL sink — own data path, not the log pipeline)
 // =============================================================================
 
-export { logAuditEvent, initializeAuditLog, resolveAuditFilePath } from "./audit/index.js";
-export type { AuditEvent, AuditActor, AuditCategory, AuditOutcome, AuditLogOptions } from "./audit/index.js";
+export { logAuditEvent } from "./audit/index.js";
+export type { AuditEvent, AuditActor, AuditCategory, AuditOutcome } from "./audit/index.js";

@@ -12,7 +12,8 @@
  */
 
 import type { Request, Response, NextFunction } from "express";
-import { HttpStatus, JsonRpcErrorCode, TransportErrorMessage } from "../../errors/index.js";
+import { HttpStatus, JsonRpcErrorCode } from "../../errors/index.js";
+import { TransportErrorMessage } from "../../errors/core/messages.js";
 import { sendJsonRpcError } from "../transport/json-rpc-response.js";
 import { logSecurityEvent, truncateForLog } from "./logging.js";
 
