@@ -29,36 +29,6 @@ export const TELEMETRY_DEFAULTS = {
   OTLP_ENDPOINT: "http://localhost:4318",
 } as const;
 
-/**
- * Environment variable names for telemetry configuration.
- *
- * Includes both framework-managed and standard OTEL variables.
- * Standard vars are parsed in the config system so they can be set
- * via config file, then passed through to the SDK and exporters.
- * See: https://opentelemetry.io/docs/specs/otel/configuration/sdk-environment-variables/
- */
-export const TELEMETRY_ENV_VARS = {
-  // Framework-managed
-  /** Enable/disable OpenTelemetry (framework master toggle) */
-  OTEL_ENABLED: "OTEL_ENABLED",
-  /** Service name (also read natively by SDK resource detector) */
-  OTEL_SERVICE_NAME: "OTEL_SERVICE_NAME",
-  /** Metric exporters: otlp, prometheus, console, none (comma-separated) */
-  OTEL_METRICS_EXPORTER: "OTEL_METRICS_EXPORTER",
-
-  // Standard OTEL (pass-through)
-  /** OTLP exporter endpoint URL */
-  OTEL_EXPORTER_OTLP_ENDPOINT: "OTEL_EXPORTER_OTLP_ENDPOINT",
-  /** Trace exporter selection */
-  OTEL_TRACES_EXPORTER: "OTEL_TRACES_EXPORTER",
-  /** Log exporter selection (default: 'none' — framework has own logger) */
-  OTEL_LOGS_EXPORTER: "OTEL_LOGS_EXPORTER",
-  /** SDK diagnostic log level */
-  OTEL_LOG_LEVEL: "OTEL_LOG_LEVEL",
-  /** Periodic metric export interval (ms) */
-  OTEL_METRIC_EXPORT_INTERVAL: "OTEL_METRIC_EXPORT_INTERVAL",
-} as const;
-
 // ============================================================================
 // Semantic Attribute Names
 // ============================================================================

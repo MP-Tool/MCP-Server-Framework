@@ -45,6 +45,5 @@ export type { PublicJwk } from "./client-keys.js";
 export { createDpopVerifier, boundKeyOf, InvalidDpopProofError, UseDpopNonceError } from "./dpop.js";
 export type { DpopVerifier, DpopVerifierOptions, DpopProofContext, SenderConstrainedAuthInfo } from "./dpop.js";
 
-export { fetchOidcDiscovery, getOidcDiscovery, clearOidcDiscoveryCache } from "./discovery.js";
-export type { OidcDiscoveryDocument, OidcDiscoveryOptions } from "./discovery.js";
+export { clearOidcDiscoveryCache } from "./discovery.js";
 // resolveOidcProvider: used only within oauth/ — not re-exported

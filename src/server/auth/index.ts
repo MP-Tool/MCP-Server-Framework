@@ -23,7 +23,6 @@ export type {
   DpopSupport,
   RequestAuthenticator,
 } from "./types.js";
-export { isFullOAuthProvider } from "./types.js";
 
 // Auth Guards
 export { requireAuth, requireScope, requireScopes, hasScope, hasAllScopes, hasAnyScope } from "./guards.js";
@@ -71,8 +70,7 @@ export {
 export type { LoginPageRenderer, SelectableProvider, LocalLoginForm, LoginMethodDescriptor } from "./login.js";
 
 // OAuth Discovery
-export { fetchOidcDiscovery, getOidcDiscovery, clearOidcDiscoveryCache } from "./oauth/index.js";
-export type { OidcDiscoveryDocument, OidcDiscoveryOptions } from "./oauth/index.js";
+export { clearOidcDiscoveryCache } from "./oauth/index.js";
 
 // Browser-based OAuth/OIDC login (interactive, for stdio-mode servers)
 export { createBrowserOAuthLogin, deriveServerBaseUrl } from "./browser-login.js";
@@ -92,5 +90,5 @@ export { authIdentityKey } from "../../utils/auth-identity.js";
 export type { AuthIdentitySource } from "../../utils/auth-identity.js";
 
 // Declarative OAuth config resolution (generic [auth] section → provider configs)
-export { resolveAuthConfig, toOAuthProviderConfigs, toRegisteredClients } from "./auth-config.js";
-export type { ResolvedAuthConfig, AuthProviderInput, AuthClientInput } from "./auth-config.js";
+export { resolveAuthConfig } from "./auth-config.js";
+export type { ResolvedAuthConfig } from "./auth-config.js";

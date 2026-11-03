@@ -435,16 +435,6 @@ export async function shutdownTelemetry(): Promise<void> {
 }
 
 /**
- * Check if the SDK is currently initialized.
- *
- * @returns true if SDK is initialized
- * @internal
- */
-export function isSdkInitialized(): boolean {
-  return sdk !== null;
-}
-
-/**
  * Get the Prometheus exporter instance.
  *
  * Returns null when telemetry is disabled, not yet initialized,

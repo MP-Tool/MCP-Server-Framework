@@ -329,11 +329,6 @@ export function currentDpopKey(): string | undefined {
   return proofKey.getStore();
 }
 
-/** Runs `fn` as if the current token request had proven the given key (tests). */
-export function withDpopKey<T>(jkt: string, fn: () => T): T {
-  return proofKey.run(jkt, fn);
-}
-
 /** The URL a request was made to, as clients address this server. */
 export function publicRequestUrl(req: Request, origin: string): string {
   return `${new URL(origin).origin}${req.originalUrl.split("?")[0] ?? ""}`;

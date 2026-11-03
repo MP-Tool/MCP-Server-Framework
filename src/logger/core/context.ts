@@ -98,41 +98,6 @@ export function getContext(): LogContext | undefined {
   return contextStorage.getStore();
 }
 
-/**
- * Get a specific value from the current context.
- *
- * Convenience function for accessing individual context properties
- * without retrieving the entire context object.
- *
- * @param key - The context property to retrieve
- * @returns The value or undefined if not in context or key doesn't exist
- *
- * @example
- * ```typescript
- * const requestId = getContextValue('requestId');
- * const component = getContextValue('component') ?? 'unknown';
- * ```
- */
-export function getContextValue<K extends keyof LogContext>(key: K): LogContext[K] | undefined {
-  return contextStorage.getStore()?.[key];
-}
-
-/**
- * Check if currently running within a logging context.
- *
- * @returns true if inside a context established by `runWithContext`
- *
- * @example
- * ```typescript
- * if (hasContext()) {
- *   // Safe to access context values
- * }
- * ```
- */
-export function hasContext(): boolean {
-  return contextStorage.getStore() !== undefined;
-}
-
 // ============================================================================
 // Context Manipulation Functions
 // ============================================================================

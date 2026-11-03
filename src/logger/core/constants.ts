@@ -67,11 +67,6 @@ export const LOG_LEVEL_TO_MCP: Readonly<Record<LogLevel, McpLogLevel>> = {
 export const DEFAULT_LOG_LEVEL: LogLevel = "info";
 
 /**
- * Default log format when not specified in configuration.
- */
-export const DEFAULT_LOG_FORMAT: "json" | "text" = "text";
-
-/**
  * Default component name for loggers without explicit component.
  */
 
@@ -124,11 +119,6 @@ export const LOGGER_COMPONENTS = {
  * @see {@link ../../utils/sensitive-keys.ts} — canonical source
  */
 export { SENSITIVE_KEYS, SENSITIVE_KEY_BLOCKLIST } from "../../utils/sensitive-keys.js";
-
-/**
- * Type representing a sensitive key.
- */
-export type SensitiveKey = string;
 
 // ============================================================================
 // Security Constants (Injection Prevention - CWE-117)

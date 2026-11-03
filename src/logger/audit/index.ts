@@ -5,4 +5,4 @@
  */
 
 export { auditActor, logAuditEvent, initializeAuditLog, resolveAuditFilePath } from "./audit-log.js";
-export type { AuditEvent, AuditActor, AuditCategory, AuditOutcome, AuditLogOptions } from "./audit-log.js";
+export type { AuditEvent, AuditActor, AuditCategory, AuditOutcome } from "./audit-log.js";

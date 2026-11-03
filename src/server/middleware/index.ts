@@ -54,7 +54,6 @@ export { apiAccessLog } from "./api-access-log.js";
  * Prevents abuse and DoS attacks
  */
 export { createRateLimiter } from "./rate-limit.js";
-export type { RateLimiterOptions } from "./rate-limit.js";
 
 /**
  * Protocol Version Validation
@@ -66,7 +65,6 @@ export { validateProtocolVersion } from "./protocol-version.js";
  * Trust Proxy Resolution
  * Validates and resolves trust proxy values with DNS hostname support
  */
-export { resolveTrustProxy, TRUST_PROXY_KEYWORDS } from "./trust-proxy.js";
 
 // ===== Authentication Middleware =====
 
@@ -75,7 +73,7 @@ export { resolveTrustProxy, TRUST_PROXY_KEYWORDS } from "./trust-proxy.js";
  * Validates access tokens from a Bearer or custom header, with required or optional
  * enforcement, via an OAuth provider or token verifier. Sets `req.auth` on success.
  */
-export { createAuthMiddleware, extractBearerToken } from "./auth-middleware.js";
+export { createAuthMiddleware } from "./auth-middleware.js";
 export type {
   AuthMiddlewareOptions,
   AuthTokenSource,
@@ -90,4 +88,3 @@ export type {
  * message (CWE-117 control-character escaping is applied separately by the Logger pipeline).
  * `logSecurityEvent` logs a security event and mirrors it to the audit trail.
  */
-export { truncateForLog, logSecurityEvent } from "./logging.js";

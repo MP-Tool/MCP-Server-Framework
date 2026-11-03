@@ -21,7 +21,7 @@ export { ErrorCodes, type ErrorCodeType } from "./error-codes.js";
 // ─────────────────────────────────────────────────────────────────────────
 // HTTP Constants & Mappings
 // ─────────────────────────────────────────────────────────────────────────
-export { HttpStatus, ErrorCodeToHttpStatus } from "./http.js";
+export { HttpStatus } from "./http.js";
 
 // ─────────────────────────────────────────────────────────────────────────
 // JSON-RPC Constants
@@ -51,4 +51,3 @@ export { AppError } from "./base.js";
 // ─────────────────────────────────────────────────────────────────────────
 // Transport Error Messages
 // ─────────────────────────────────────────────────────────────────────────
-export { TransportErrorMessage, type TransportErrorMessageKey } from "./messages.js";

@@ -338,27 +338,6 @@ class ServerMetricsManager implements ServerMetrics {
 let instance: ServerMetricsManager | null = null;
 
 /**
- * Create a new ServerMetricsManager instance.
- *
- * Use this factory function for testing or when you need
- * an independent metrics instance.
- *
- * @returns A new ServerMetricsManager instance
- *
- * @example
- * ```typescript
- * // For testing - create isolated instance
- * const metrics = createServerMetrics();
- * metrics.recordRequest('test-tool', 100, true);
- * ```
- *
- * @internal
- */
-export function createServerMetrics(): ServerMetricsManager {
-  return new ServerMetricsManager();
-}
-
-/**
  * Get the singleton ServerMetricsManager instance.
  *
  * This is the recommended way to access metrics in production code.
@@ -380,23 +359,3 @@ export function getServerMetrics(): ServerMetricsManager {
   }
   return instance;
 }
-
-/**
- * Reset the singleton instance.
- *
- * **Warning**: Only use this for testing purposes.
- * This will reset all tracked metrics. A fresh instance with new OTEL
- * instruments will be created on the next `getServerMetrics()` call.
- *
- * Note: OTEL metric instruments are cumulative by design — resetting
- * in-memory counters does not affect already-exported metric data points.
- * The new instance re-creates instruments from the global MeterProvider.
- *
- * @internal
- */
-export function resetServerMetrics(): void {
-  instance = null;
-}
-
-// Export the class for testing
-export { ServerMetricsManager };
