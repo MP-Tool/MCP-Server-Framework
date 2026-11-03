@@ -388,6 +388,7 @@ export function resolveAuthConfig(options?: {
     apiKeyHeader: config.MCP_AUTH_API_KEY_HEADER,
     accessTokenTtlMs: config.MCP_AUTH_ACCESS_TOKEN_TTL,
     refreshTokenTtlMs: config.MCP_AUTH_REFRESH_TOKEN_TTL,
-    ...(raw?.required_scopes && raw.required_scopes.length > 0 && { requiredScopes: [...raw.required_scopes] }),
+    ...(config.MCP_AUTH_REQUIRED_SCOPES &&
+      config.MCP_AUTH_REQUIRED_SCOPES.length > 0 && { requiredScopes: [...config.MCP_AUTH_REQUIRED_SCOPES] }),
   };
 }

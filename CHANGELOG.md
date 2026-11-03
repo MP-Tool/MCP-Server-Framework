@@ -221,6 +221,7 @@ here when you upgrade from 1.2.
 - Shutdown lets calls in flight finish (up to 3 seconds) and then closes the sessions. Closing them first cut every call off from its client. New sessions get `503` during shutdown. `TransportHandle` has a new `drain()`, and `SessionManager` has `stopAccepting()` and `isClosing`.
 - Legacy SSE stays off in stateless mode, whichever source sets either value (`MCP_LEGACY_SSE_ENABLED`, config file, `legacySseEnabled`). It used to run anyway while the log said it had no effect. `/sse` answers `501`, and the startup warning now also fires for settings outside the code.
 - A session no longer expires while a call runs or an event stream is open. Expiry only read when the last request had started, so a long call or a client just listening was cut off after the idle timeout (30 minutes by default). Idle time now counts from the end of the last open request.
+- `MCP_AUTH_REQUIRED_SCOPES` takes effect. `resolveAuthConfig()` only read `[auth].required_scopes`, so the variable did nothing.
 
 ### Changed
 
