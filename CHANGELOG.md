@@ -203,6 +203,9 @@ Nothing to change in your code, but you may notice these. The details are in the
 - **Denied calls leave an audit record**: a scope denial reached neither the handler nor the `tool.call` record, so the
   audit trail showed no attempt at all. Tools, task tools, resources and prompts now write `permission.denied` with actor,
   target and missing scopes.
+- **A refresh never yields more than the grant**: when none of the requested scopes were left, or the principal had been given more since, a refresh handed out whatever the principal was entitled to at that moment. It is now limited to what the sign-in granted, narrowed to what the principal still holds. A grant with nothing left ends with `invalid_grant`, and new rights need a new sign-in.
+- **Filtered lists also hide what a scoped resource template lists**: `resources/list` only knew static URIs, so the entries of a template's `list` callback reached callers who could not read them, while `resources/templates/list` hid the template.
+- **Proofs at the token endpoint cannot use up the DPoP memory of token holders**: one replay cache served both, and anyone can present a proof to the token endpoint, made with a key of their own. The two are now remembered apart. A flood at the token endpoint still fails closed there, within its rate limit.
 
 ### Fixed
 
@@ -314,6 +317,11 @@ Nothing to change in your code, but you may notice these. The details are in the
 - **The README matches the code**: installation, Node and SDK versions, tool, resource and prompt signatures, the builder,
   config file names and keys, all settings in the environment and in files, the middleware chain, and process error
   handling were out of date or wrong. Its TypeScript examples now compile against the package.
+- **An `oauth2` provider gets `response_type=code`**: only the presets sent it, so every sign-in through a provider with explicit endpoints failed at a provider following RFC 6749.
+- **A client's document survives trouble at its site**: a read ahead of time that answered `5xx`, timed out or hit a TLS failure dropped the document still held for the client, and with it the client's logins. A definite answer such as `404` still drops it.
+- **A browser client can read refusals at `/token` and `/revoke`**: DPoP, assertion and `client_credentials` answers came before the SDK's CORS layer, so without `MCP_CORS_ORIGIN` the browser hid them, the DPoP nonce included.
+- **A key that cannot be imported no longer stops a client's other keys** from being tried, in `private_key_jwt`.
+- **The event store's `maxBytes` holds when every new stream is the largest**: the trim stopped at the stream holding only the new event, without looking at the others.
 
 ### Internal
 
@@ -357,6 +365,7 @@ Nothing to change in your code, but you may notice these. The details are in the
   to an `examples/` directory that does not exist.
 - Removed more code nothing reaches, found by `knip`: `isSdkInitialized`, `resetServerMetrics`, `createServerMetrics`, `TELEMETRY_ENV_VARS`, `getContextValue`, `hasContext`, `withDpopKey`, and re-exports that were only kept alive by the larger public API.
 - The package build skips `__tests__` entirely: only `*.test.ts` was excluded, so a local test helper would have shipped with `npm pack`. The HTTP and HTTPS servers share one `listen()`.
+- `HealthRouterOptions.sseEnabled` replaces `SseInfoProvider`, whose session count nothing read any more.
 
 ### Dependencies
 

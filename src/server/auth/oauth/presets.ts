@@ -82,7 +82,6 @@ export interface OAuthPreset {
   readonly defaultDisplayName: string;
   readonly defaultScopes: readonly string[];
   readonly tokenRequestContentType: "form" | "json";
-  readonly upstreamAuthorizeParams?: Readonly<Record<string, string>>;
   /** How endpoints are obtained: fixed, or via OIDC discovery (with an optional default issuer). */
   readonly resolution:
     | { readonly kind: "static"; readonly endpoints: UpstreamEndpoints }
@@ -97,7 +96,6 @@ export const OAUTH_PRESETS: Record<PresetProviderType, OAuthPreset> = {
     defaultDisplayName: "GitHub",
     defaultScopes: DEFAULT_GITHUB_SCOPES,
     tokenRequestContentType: "json", // GitHub's token endpoint accepts JSON, not form-encoded
-    upstreamAuthorizeParams: { response_type: "code" },
     resolution: { kind: "static", endpoints: GITHUB_ENDPOINTS },
     describe: describeGithubUser,
   },
@@ -106,7 +104,6 @@ export const OAUTH_PRESETS: Record<PresetProviderType, OAuthPreset> = {
     defaultDisplayName: "Google",
     defaultScopes: DEFAULT_OIDC_SCOPES,
     tokenRequestContentType: "form",
-    upstreamAuthorizeParams: { response_type: "code" },
     resolution: { kind: "oidc", defaultIssuer: GOOGLE_DEFAULT_ISSUER },
     describe: describeOidcUser,
   },
@@ -115,7 +112,6 @@ export const OAUTH_PRESETS: Record<PresetProviderType, OAuthPreset> = {
     defaultDisplayName: "OIDC",
     defaultScopes: DEFAULT_OIDC_SCOPES,
     tokenRequestContentType: "form",
-    upstreamAuthorizeParams: { response_type: "code" },
     resolution: { kind: "oidc" },
     describe: describeOidcUser,
   },

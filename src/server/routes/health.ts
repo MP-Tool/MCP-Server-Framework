@@ -52,19 +52,6 @@ import { errorMessage } from "../../utils/error-helpers.js";
 export { ReadinessStatus, type ReadinessStatusValue } from "./readiness-status.js";
 
 /**
- * SSE transport information provider.
- *
- * Injected by the transport layer to decouple health checks
- * from SSE implementation details.
- */
-export interface SseInfoProvider {
-  /** Whether SSE transport is enabled */
-  readonly enabled: boolean;
-  /** Get the current count of active SSE sessions */
-  getSessionCount(sessionManager: SessionManager): number;
-}
-
-/**
  * Options for creating the health router.
  */
 export interface HealthRouterOptions {
@@ -93,10 +80,9 @@ export interface HealthRouterOptions {
   serviceLabel?: string | undefined;
 
   /**
-   * Optional SSE transport information.
-   * If not provided, SSE-related information is omitted from health responses.
+   * Whether the legacy SSE transport is enabled, so its session limit counts for readiness.
    */
-  sseInfo?: SseInfoProvider | undefined;
+  sseEnabled?: boolean | undefined;
 }
 
 // ============================================================================
@@ -133,7 +119,7 @@ export function createHealthRouter(options: HealthRouterOptions): Router {
     readinessCheck,
     checkTimeoutMs = DEFAULT_READINESS_TIMEOUT_MS,
     serviceLabel = "service",
-    sseInfo,
+    sseEnabled = false,
   } = options;
 
   const router = Router();
@@ -165,7 +151,6 @@ export function createHealthRouter(options: HealthRouterOptions): Router {
     // Check session limits using accurate per-transport-type counters
     const { byTransportType } = sessionManager.stats;
     const totalSessionCount = sessionManager.size;
-    const sseEnabled = sseInfo?.enabled ?? false;
     const sseSessionCount = byTransportType.sse;
     const streamableHttpSessionCount = byTransportType.http + byTransportType.https;
     const totalAtLimit = totalSessionCount >= maxSessions;

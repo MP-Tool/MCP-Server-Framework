@@ -150,7 +150,8 @@ interface Grant {
   readonly id: string;
   readonly clientId: string;
   authInfo: AuthInfo;
-  readonly requestedScopes: readonly string[] | undefined;
+  /** What was granted at sign-in, the upper bound of every token of this grant. */
+  readonly scopes: readonly string[];
   readonly resource: URL | undefined;
   readonly refreshable: boolean;
   readonly revalidate: RevalidatePrincipal | undefined;
@@ -271,8 +272,7 @@ export function createTokenStore(options: TokenStoreOptions): TokenStore {
         id: crypto.randomUUID(),
         clientId: input.clientId,
         authInfo: input.authInfo,
-        requestedScopes:
-          input.requestedScopes && input.requestedScopes.length > 0 ? [...input.requestedScopes] : undefined,
+        scopes: grantedScopes(input.requestedScopes, input.authInfo.scopes),
         resource: input.resource,
         refreshable: input.refreshable,
         revalidate: input.revalidate,
@@ -280,7 +280,7 @@ export function createTokenStore(options: TokenStoreOptions): TokenStore {
         liveUntil: now,
       };
       grants.set(grant.id, grant);
-      return issue(grant, grantedScopes(grant.requestedScopes, grant.authInfo.scopes), now, input.dpopKey);
+      return issue(grant, grant.scopes, now, input.dpopKey);
     },
 
     verify(accessToken: string): SenderConstrainedAuthInfo | undefined {
@@ -375,8 +375,13 @@ export function createTokenStore(options: TokenStoreOptions): TokenStore {
       // The grant may have been revoked while the principal was being re-validated.
       if (!grants.has(grant.id)) throw new InvalidGrantError("Refresh token has been revoked");
 
-      // RFC 6749 §6: a refresh may narrow the scope but never widen it beyond the grant.
-      const grantScopes = grantedScopes(grant.requestedScopes, grant.authInfo.scopes);
+      // RFC 6749 §6: a refresh may narrow the scope but never widen it beyond the grant, also
+      // when the principal was given more since. A grant of which nothing is left has ended.
+      const entitled = grant.authInfo.scopes;
+      const grantScopes = grant.scopes.filter((scope) => entitled.includes(scope));
+      if (grantScopes.length === 0 && grant.scopes.length > 0) {
+        throw new InvalidGrantError("The principal no longer holds any scope of this grant");
+      }
       let tokenScopes = grantScopes;
       if (requestedScopes && requestedScopes.length > 0) {
         tokenScopes = requestedScopes.filter((scope) => grantScopes.includes(scope));

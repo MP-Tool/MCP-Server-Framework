@@ -48,16 +48,6 @@ export function isSseEnabled(): boolean {
   return config.MCP_LEGACY_SSE_ENABLED && !config.MCP_STATELESS;
 }
 
-/**
- * Get the number of active SSE sessions from the session manager.
- *
- * @param sessionManager - Unified session manager
- * @returns Number of active SSE sessions
- */
-export function getSseSessionCount(sessionManager: SessionManager): number {
-  return sessionManager.getByTransportType("sse").length;
-}
-
 // ============================================================================
 // SSE Router Factory
 // ============================================================================

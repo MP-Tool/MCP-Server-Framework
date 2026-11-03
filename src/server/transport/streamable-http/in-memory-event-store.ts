@@ -131,6 +131,8 @@ export function createInMemoryEventStore(options?: InMemoryEventStoreOptions): I
       let largestId: StreamId | undefined;
       let largest: StreamRecord = current;
       for (const [streamId, record] of streams.entries()) {
+        // The event just stored stays, even if it exceeds the limit on its own.
+        if (record === current && record.events.size === 1) continue;
         if (largestId === undefined || record.bytes > largest.bytes) {
           largestId = streamId;
           largest = record;
@@ -138,8 +140,7 @@ export function createInMemoryEventStore(options?: InMemoryEventStoreOptions): I
       }
 
       const oldest = largest.events.entries().next().value;
-      // The event just stored stays, even if it exceeds the limit on its own.
-      if (largestId === undefined || !oldest || (largest === current && largest.events.size === 1)) return;
+      if (largestId === undefined || !oldest) return;
 
       largest.events.delete(oldest[0]);
       forgetEvent(largest, oldest[0], oldest[1]);

@@ -27,6 +27,7 @@
  * @module server/routes/oauth-router
  */
 
+import cors from "cors";
 import express, { type Request, type RequestHandler, type Response } from "express";
 import type { OAuthServerProvider } from "@modelcontextprotocol/sdk/server/auth/provider.js";
 import type { OAuthMetadata, OAuthProtectedResourceMetadata } from "@modelcontextprotocol/sdk/shared/auth.js";
@@ -322,6 +323,9 @@ export function createOAuthRouter(options: OAuthRouterOptions): RequestHandler {
   //   5. the SDK     authorization_code and refresh_token
   const formBody = express.urlencoded({ extended: false });
   const tokenPath = pathOf(oauthMetadata.token_endpoint);
+  // Answered from here on already, so they need what the SDK only adds around its own handler:
+  // a browser client could not read a refusal otherwise, nor the nonce it comes with.
+  router.use(tokenPath, cors());
   if (options.dpop?.tokenHandler) router.post(tokenPath, options.dpop.tokenHandler);
   if (options.clientAssertion) router.post(tokenPath, formBody, options.clientAssertion.handler);
   if (clientCredentialsHandler) router.post(tokenPath, formBody, clientCredentialsHandler);
@@ -358,6 +362,7 @@ export function createOAuthRouter(options: OAuthRouterOptions): RequestHandler {
     const revocationPath = pathOf(oauthMetadata.revocation_endpoint);
     // Same order as at the token endpoint: a proven key first, then the machine clients
     // (which read Basic credentials themselves), then Basic for the SDK.
+    router.use(revocationPath, cors());
     if (options.clientAssertion) router.post(revocationPath, formBody, options.clientAssertion.handler);
     if (options.clientCredentialsRevocationHandler) {
       router.post(revocationPath, formBody, options.clientCredentialsRevocationHandler);

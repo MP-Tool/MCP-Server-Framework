@@ -59,7 +59,7 @@ import {
   protectedResourceMetadataUrl,
 } from "../routes/index.js";
 import { createStreamableHttpRouter } from "../routes/streamable-http-router.js";
-import { createSseRouter, isSseEnabled, getSseSessionCount } from "../routes/sse-router.js";
+import { createSseRouter, isSseEnabled } from "../routes/sse-router.js";
 import { SseRequestHandler } from "../transport/sse/handler.js";
 import {
   TRANSPORT_LOG_COMPONENTS,
@@ -739,10 +739,7 @@ export function createExpressApp(
       readinessCheck: options?.health?.readinessCheck,
       checkTimeoutMs: options?.health?.checkTimeoutMs,
       serviceLabel: options?.health?.serviceLabel,
-      sseInfo: {
-        enabled: isSseEnabled(),
-        getSessionCount: getSseSessionCount,
-      },
+      sseEnabled: isSseEnabled(),
     }),
   );
   app.use(createMetricsRouter());

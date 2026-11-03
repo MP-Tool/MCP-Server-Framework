@@ -167,7 +167,7 @@ export interface DpopVerifier {
 
 /** Options of {@link createDpopVerifier}. */
 export interface DpopVerifierOptions {
-  /** How many used proofs are remembered at once. @default 50000 */
+  /** How many used proofs are remembered at once, for proofs with a token and without each. @default 50000 */
   readonly maxRememberedProofs?: number | undefined;
 }
 
@@ -225,11 +225,17 @@ function createNonces(): { issue(now?: number): string; issuedAt(nonce: unknown,
 
 /**
  * Creates a {@link DpopVerifier}. One verifier serves the token endpoint and the protected
- * resources of a server: it remembers which proofs were used, whichever of them saw it, and
- * its nonces are good at both.
+ * resources of a server, and its nonces are good at both.
+ *
+ * Used proofs are remembered apart: anyone can present a proof to the token endpoint, made with a
+ * key of their own, while only the holder of a token gets that far at a resource. So proofs
+ * without a token cannot use up the memory for those with one. A proof names its URL and token,
+ * so it could not be replayed from one side to the other anyway.
  */
 export function createDpopVerifier(options: DpopVerifierOptions = {}): DpopVerifier {
-  const used = new ReplayCache(options.maxRememberedProofs ?? DEFAULT_MAX_REMEMBERED_PROOFS);
+  const maxRemembered = options.maxRememberedProofs ?? DEFAULT_MAX_REMEMBERED_PROOFS;
+  const usedWithToken = new ReplayCache(maxRemembered);
+  const usedWithoutToken = new ReplayCache(maxRemembered);
   const nonces = createNonces();
 
   return {
@@ -292,8 +298,7 @@ export function createDpopVerifier(options: DpopVerifierOptions = {}): DpopVerif
       }
 
       // §11.1: used once. Remembered only now that everything else holds, and for as long
-      // as the proof could be accepted — which its nonce bounds — so only a holder of the key
-      // can fill the memory.
+      // as the proof could be accepted — which its nonce bounds.
       const { jti, iat } = payload;
       if (typeof jti !== "string" || jti === "" || jti.length > MAX_JTI_LENGTH || typeof iat !== "number") {
         throw new InvalidDpopProofError('The DPoP proof has an unacceptable "jti" claim');
@@ -301,6 +306,7 @@ export function createDpopVerifier(options: DpopVerifierOptions = {}): DpopVerif
       const acceptedUntil =
         Math.max(nonceIssuedAt + NONCE_LIFETIME_SECONDS, iat + MAX_PROOF_AGE_SECONDS) * 1000 +
         CLOCK_TOLERANCE_SECONDS * 1000;
+      const used = context.accessToken === undefined ? usedWithoutToken : usedWithToken;
       const use = used.claim(`${jkt}\n${jti}`, acceptedUntil);
       if (use === "replayed") throw new InvalidDpopProofError("The DPoP proof was already used");
       // No room to remember it: a replay could not be told from the original any more.

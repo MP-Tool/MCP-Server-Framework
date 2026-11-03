@@ -183,6 +183,14 @@ export interface FetchedJson {
   readonly cacheControl: string | undefined;
 }
 
+/** The server answered, with something other than `200`. */
+export class PublicFetchHttpError extends Error {
+  constructor(readonly status: number) {
+    super(`answered with HTTP ${status} instead of 200`);
+    this.name = "PublicFetchHttpError";
+  }
+}
+
 /**
  * Fetches a JSON document from a URL that was not chosen by this server or its operator.
  *
@@ -239,7 +247,7 @@ export async function fetchPublicJson(url: string, options: PublicFetchOptions):
         // Redirects are not followed: a 3xx is simply not the `200` that is required.
         if (response.statusCode !== 200) {
           response.resume();
-          reject(new Error(`answered with HTTP ${response.statusCode ?? "?"} instead of 200`));
+          reject(new PublicFetchHttpError(response.statusCode ?? 0));
           return;
         }
         const contentType = response.headers["content-type"] ?? "";

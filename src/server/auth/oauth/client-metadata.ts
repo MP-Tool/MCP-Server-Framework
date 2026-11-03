@@ -30,7 +30,7 @@ import { logger as baseLogger } from "../../../logger/index.js";
 import { logAuditEvent } from "../../../logger/audit/index.js";
 import { publicKeysOf, type PublicJwk } from "./client-keys.js";
 import { parseClientRedirectUri } from "./http.js";
-import { fetchPublicJson, type FetchedJson } from "./public-fetch.js";
+import { fetchPublicJson, PublicFetchHttpError, type FetchedJson } from "./public-fetch.js";
 import { BoundedMap } from "../../../utils/bounded-map.js";
 import { errorMessage } from "../../../utils/error-helpers.js";
 
@@ -88,6 +88,22 @@ class BusyError extends Error {
 /** Whether a document was not obtained at all — nothing was learned about the client. */
 function couldNotBeReached(error: unknown): boolean {
   return error instanceof BusyError || UNREACHABLE.has(String((error as { code?: unknown } | null)?.code));
+}
+
+/** TLS failures, by the codes Node gives them: a lapsed certificate says nothing about the client. */
+const TLS_FAILURE = /^(CERT_|ERR_TLS_|ERR_SSL_|DEPTH_ZERO_|SELF_SIGNED_|UNABLE_TO_|HOSTNAME_MISMATCH)/;
+
+/**
+ * Whether a read ahead of time failed for a reason that says nothing about the client: its site is
+ * having trouble, for now. A definite answer (`404`, or a document that is not acceptable) does.
+ */
+function saysNothingAboutClient(error: unknown): boolean {
+  if (couldNotBeReached(error)) return true;
+  if (error instanceof PublicFetchHttpError) {
+    return error.status >= 500 || error.status === 408 || error.status === 429;
+  }
+  const { name, code } = (error ?? {}) as { name?: unknown; code?: unknown };
+  return name === "TimeoutError" || code === "ABORT_ERR" || TLS_FAILURE.test(String(code));
 }
 
 /** Authentication methods that rest on a shared secret — which such a client cannot have (§4.1). */
@@ -362,7 +378,7 @@ export function createClientMetadataResolver(options: ClientMetadataOptions = {}
     } catch (error) {
       const reason = errorMessage(error);
       const unreachable = couldNotBeReached(error);
-      if (held && unreachable) {
+      if (held && saysNothingAboutClient(error)) {
         logger.debug(
           "Client metadata document %s could not be read again (%s) — keeping the one held",
           clientId,

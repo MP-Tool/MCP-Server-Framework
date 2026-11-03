@@ -222,8 +222,14 @@ export function createClientAssertionHandler(deps: ClientAssertionDeps): Request
     /** The assertion's claims when one of `keys` made its signature, `undefined` when none did. */
     const verifiedBy = async (keys: readonly PublicJwk[]): Promise<AssertionClaims | undefined> => {
       for (const jwk of candidateKeys(keys, claim.alg, claim.kid)) {
+        let key: Awaited<ReturnType<typeof importJWK>>;
         try {
-          const key = await importJWK(jwk, claim.alg);
+          key = await importJWK(jwk, claim.alg);
+        } catch {
+          // A key in the set that cannot be used is no reason to refuse one that can.
+          continue;
+        }
+        try {
           const { payload } = await jwtVerify(assertion, key, {
             algorithms: [claim.alg],
             issuer: claim.clientId,

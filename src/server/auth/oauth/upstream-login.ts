@@ -191,6 +191,7 @@ export function createUpstreamLogin(deps: UpstreamLoginDeps): UpstreamLoginHandl
               authUrl.searchParams.set(key, value);
             }
           }
+          authUrl.searchParams.set("response_type", "code");
           authUrl.searchParams.set("client_id", prov.clientId);
           authUrl.searchParams.set("redirect_uri", serverCallbackUrl);
           authUrl.searchParams.set("state", upstreamState);

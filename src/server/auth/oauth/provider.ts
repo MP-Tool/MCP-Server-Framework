@@ -156,8 +156,9 @@ export interface OAuth2ProviderConfig extends OAuthProviderConfigBase {
    */
   readonly tokenRequestContentType?: "form" | "json";
   /**
-   * Extra query parameters for the upstream authorization URL. `client_id`, `redirect_uri`,
-   * `state`, `scope` and the PKCE parameters are set automatically and take precedence.
+   * Extra query parameters for the upstream authorization URL. `response_type`, `client_id`,
+   * `redirect_uri`, `state`, `scope` and the PKCE parameters are set automatically and take
+   * precedence.
    */
   readonly upstreamAuthorizeParams?: Readonly<Record<string, string>>;
 }
@@ -274,7 +275,6 @@ function resolvePresetProvider(cfg: PresetProviderConfig, options: CreateOAuthPr
     clientSecret: cfg.clientSecret,
     scopes: requestedScopes(cfg.scopes ?? preset.defaultScopes, preset.resolution.kind === "oidc"),
     tokenRequestContentType: preset.tokenRequestContentType,
-    ...(preset.upstreamAuthorizeParams !== undefined && { upstreamAuthorizeParams: preset.upstreamAuthorizeParams }),
     grantedScopes: [...(cfg.grantedScopes ?? [])],
     describe: preset.describe,
   };

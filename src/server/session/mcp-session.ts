@@ -48,6 +48,7 @@ import type { LogNotificationHandler, McpLogLevel } from "../../logger/core/inde
 import { MCP_LEVEL_ORDER } from "../../logger/core/constants.js";
 import { errorMessage } from "../../utils/error-helpers.js";
 import { once } from "../../utils/once.js";
+import { UriTemplate } from "@modelcontextprotocol/sdk/shared/uriTemplate.js";
 
 // ============================================================================
 // Types
@@ -515,6 +516,16 @@ export class McpSession implements LogNotificationHandler {
     const toolScopes = scopeMapOf([...options.tools, ...options.taskTools], (t) => t.name);
     const resourceScopes = scopeMapOf(options.resources, (r) => r.uri);
     const templateScopes = scopeMapOf(options.templates, (t) => t.name);
+
+    // What a template's `list` callback returns shows up in resources/list under its own URIs.
+    const staticUris = new Set(options.resources.map((r) => r.uri));
+    const scopedTemplates = options.templates.flatMap((t) =>
+      t.requiredScopes?.length ? [{ matcher: new UriTemplate(t.uriTemplate), requiredScopes: t.requiredScopes }] : [],
+    );
+    const scopesOfResource = (uri: string): readonly string[] | undefined =>
+      staticUris.has(uri)
+        ? resourceScopes.get(uri)
+        : scopedTemplates.find(({ matcher }) => matcher.match(uri) !== null)?.requiredScopes;
     const promptScopes = scopeMapOf(options.prompts, (p) => p.name);
 
     // Skip if nothing has scopes
@@ -551,14 +562,13 @@ export class McpSession implements LogNotificationHandler {
     const anonymousScopes = this.options.anonymousScopes;
 
     // One generic wrapper for all four list methods — they differ only in the
-    // result key, the identifying item field, and the scope lookup map.
+    // result key, the identifying item field, and where an item's scopes come from.
     const installScopeFilter = (
       method: string,
       resultKey: string,
       itemKey: string,
-      scopeMap: ReadonlyMap<string, readonly string[]>,
+      scopesOf: (key: string) => readonly string[] | undefined,
     ): void => {
-      if (scopeMap.size === 0) return;
       const original = handlers.get(method);
       if (!original) return;
       handlers.set(method, async (request: unknown, extra: unknown) => {
@@ -569,17 +579,25 @@ export class McpSession implements LogNotificationHandler {
         return {
           ...result,
           [resultKey]: items.filter((item) => {
-            const required = scopeMap.get(item[itemKey] ?? "");
+            const required = scopesOf(item[itemKey] ?? "");
             return !required || isPermitted(required, authInfo, anonymousScopes);
           }),
         };
       });
     };
 
-    installScopeFilter("tools/list", "tools", "name", toolScopes);
-    installScopeFilter("resources/list", "resources", "uri", resourceScopes);
-    installScopeFilter("resources/templates/list", "resourceTemplates", "name", templateScopes);
-    installScopeFilter("prompts/list", "prompts", "name", promptScopes);
+    if (toolScopes.size > 0) {
+      installScopeFilter("tools/list", "tools", "name", (name) => toolScopes.get(name));
+    }
+    if (resourceScopes.size > 0 || scopedTemplates.length > 0) {
+      installScopeFilter("resources/list", "resources", "uri", scopesOfResource);
+    }
+    if (templateScopes.size > 0) {
+      installScopeFilter("resources/templates/list", "resourceTemplates", "name", (name) => templateScopes.get(name));
+    }
+    if (promptScopes.size > 0) {
+      installScopeFilter("prompts/list", "prompts", "name", (name) => promptScopes.get(name));
+    }
 
     this.logger.debug(
       LogMessages.SCOPE_FILTER_INSTALLED,
