@@ -88,15 +88,18 @@ Nothing to change in your code, but you may notice these. The details are in the
   ignored with a logged error. This catches a copy of the old README example, whose `[session] timeout_ms` never existed,
   and a foreign file with a `[security]` section, such as Hugo's `config.toml` in the working directory. Move such a file,
   or point `MCP_CONFIG_FILE_PATH` at the right one.
-- **The audit log is never deleted**: it grows until you remove old files yourself. `LOG_MAX_FILES` no longer applies to it.
+- **The audit log is never deleted**: it grows until you remove old files yourself. `LOG_MAX_FILES` no longer applies to
+  it.
 - **`/ready` no longer reports session counts**; the status code and `status` text are unchanged.
 - **Masked numbers in `structuredContent` become `0`**, instead of breaking the output schema with a string.
-- **Duplicate primitives stop the build**: `build()` throws and names them. It used to warn, and every `initialize` failed.
+- **Duplicate primitives stop the build**: `build()` throws and names them. It used to warn, and every `initialize`
+  failed.
 - **`MCP_STATELESS` and `[transport].stateless` take effect** for the sessions too.
 - **`anonymousScopes` and `requiredScopes` are enforced everywhere**: on resources, prompts and task tools as well.
 - **Sessions per principal are limited to 50** by default (`MCP_MAX_SESSIONS_PER_PRINCIPAL`); a gateway sharing one client
   id can reach this and gets `429`.
-- **`MCP_MAX_SESSIONS` above 200 now applies to streamable HTTP as well**; set `MCP_MAX_STREAMABLE_HTTP_SESSIONS` to keep a
+- **`MCP_MAX_SESSIONS` above 200 now applies to streamable HTTP as well**; set `MCP_MAX_STREAMABLE_HTTP_SESSIONS` to
+  keep a
   lower cap. In `FrameworkEnvConfig` that variable and `MCP_MAX_SSE_SESSIONS` are `undefined` when unset.
 - **Legacy SSE stays off in stateless mode**: `/sse` answers `501`.
 - **Refusals of the HTTP layer are JSON-RPC errors with `id: null`**, on every route, including the plain-text `404` of an
@@ -109,7 +112,8 @@ Nothing to change in your code, but you may notice these. The details are in the
 
 ### Added
 
-- **`MCP_MAX_SESSIONS_PER_PRINCIPAL`** (`[session] max_sessions_per_principal`, `session.maxSessionsPerPrincipal`): at most
+- **`MCP_MAX_SESSIONS_PER_PRINCIPAL`** (`[session] max_sessions_per_principal`, `session.maxSessionsPerPrincipal`): at
+  most
   this many concurrent sessions per authenticated principal, so no single caller can use up the global limit. Anonymous
   sessions are not counted.
 - **Token store**: server-issued opaque tokens, stored only as SHA-256 digests, bound to client and resource. Refresh
@@ -118,7 +122,8 @@ Nothing to change in your code, but you may notice these. The details are in the
   middleware. On by default; `MCP_AUTH_DPOP=false` switches it off.
 - **`private_key_jwt`** (RFC 7523): clients authenticate with a signed assertion instead of a shared secret.
 - **`client_credentials`** (OAuth 2.1): non-interactive tokens for pre-registered machine clients, including revocation.
-- **Client ID Metadata Documents**: a client can identify itself by an HTTPS URL, as MCP specifies. The document is fetched
+- **Client ID Metadata Documents**: a client can identify itself by an HTTPS URL, as MCP specifies. The document is
+  fetched
   through the SSRF-safe path. On by default; `MCP_AUTH_CLIENT_METADATA=false` switches it off.
 - **Private-use redirect schemes** (#12, thanks to DUC750): reverse-domain schemes like `com.example.app:` work out of the
   box. Short ones like `claude:` go against RFC 8252 and the MCP specification, so the operator lists them in
@@ -128,18 +133,21 @@ Nothing to change in your code, but you may notice these. The details are in the
   header of its own, with failed attempts counted against a per-client budget.
 - **Local logins**: several methods on one page, rotating refresh tokens, and requested scopes and resource indicators are
   honoured. Providers are contacted on demand, so a provider that is down neither delays nor breaks the start.
-- `resolveAuthConfig` reads pre-registered clients, token lifetimes, client metadata and DPoP switches and one OIDC provider
+- `resolveAuthConfig` reads pre-registered clients, token lifetimes, client metadata and DPoP switches and one OIDC
+  provider
   from the environment (`MCP_AUTH_OIDC_*`, `MCP_AUTH_SERVICE_CLIENT_*`) or `[auth]`.
 - `caseInsensitiveEnum` for a consumer's own settings with fixed options.
 
 ### Security
 
-- **Compressed request bodies are rejected (Node2Shell, CVE-2026-111497)**: the body parsers inflated `gzip`/`deflate`/`br`
+- **Compressed request bodies are rejected (Node2Shell, CVE-2026-111497)**: the body parsers inflated
+  `gzip`/`deflate`/`br`
   bodies before auth, exposing Node's vulnerable Brotli decoder to unauthenticated clients.
   `rejectEncodedRequestBodies` now answers any `Content-Encoding` other than `identity` with `415`.
 - **Dependency floors raised** so consumers cannot resolve vulnerable versions: `@modelcontextprotocol/sdk` `^1.32.2`,
   `smol-toml` `^1.9.1`.
-- **Upstream tokens are never accepted or passed on**, see Breaking. Provider sign-ins use PKCE and a `nonce`, validate the
+- **Upstream tokens are never accepted or passed on**, see Breaking. Provider sign-ins use PKCE and a `nonce`, validate
+  the
   ID token against the provider's keys, and are tied to the browser that started them by a cookie.
 - **Authorization is bound tighter**: codes only work for their client, request and resource; `/authorize/local` only
   accepts a form that matches a pending request; a refresh for another resource is refused; revocation checks the client;
@@ -149,7 +157,8 @@ Nothing to change in your code, but you may notice these. The details are in the
   need it after a restart; loopback ports vary anyway. A named client with a changed web callback has to register again.
 - **OIDC discovery is stricter**: the document must name its `issuer`, and it must match the configured one. A discovery
   document that names another issuer, or a plain-HTTP issuer outside loopback, is now refused at start.
-- **A session belongs to the principal that opened it**: a session id is not a credential, yet any authenticated caller who
+- **A session belongs to the principal that opened it**: a session id is not a credential, yet any authenticated caller
+  who
   knew one could read that session's stream or send requests into it. Requests from anyone else are now answered like an
   unknown session and logged as a security event.
 - **Task tools enforce `requiredScopes`**: the check existed only for regular tools, so any caller, anonymous ones
@@ -167,14 +176,16 @@ Nothing to change in your code, but you may notice these. The details are in the
 - **A discovered config file with `[auth]` or `[security]` stops the start when invalid**
   (MP-Tool/komodo-mcp-server#191): discarding it could leave a server open because of a typo, as it then starts without
   its auth settings.
-- **Task results are scrubbed**: the scrub sat in the tool's `getTaskResult`, which the SDK never calls; `tasks/result` and
+- **Task results are scrubbed**: the scrub sat in the tool's `getTaskResult`, which the SDK never calls; `tasks/result`
+  and
   auto-polling read the task store directly, so secrets reached the client unredacted. The session now wraps the store and
   scrubs every result on its way out, and on write for a persistent store. `tasks/get`, `tasks/list` and status
   notifications scrub `statusMessage` too.
 - **Thrown errors are scrubbed**: `McpError`s from tools and all errors from task tools, resources and prompts skipped the
   result boundary, and spans exported raw messages and stacks to the OTLP collector. Upstream errors can embed credentials,
   so all of these are now scrubbed.
-- **Secrets nested under a sensitive key no longer reach the text block**: the value was masked in `structuredContent`, but
+- **Secrets nested under a sensitive key no longer reach the text block**: the value was masked in `structuredContent`,
+  but
   only plain strings were remembered for purging, so the leaves of an object or array stayed in the text rendered from the
   same data. All string leaves are now purged, and masking keeps containers intact so object and array fields still match
   their schema.
@@ -203,15 +214,23 @@ Nothing to change in your code, but you may notice these. The details are in the
 - **Denied calls leave an audit record**: a scope denial reached neither the handler nor the `tool.call` record, so the
   audit trail showed no attempt at all. Tools, task tools, resources and prompts now write `permission.denied` with actor,
   target and missing scopes.
-- **A refresh never yields more than the grant**: when none of the requested scopes were left, or the principal had been given more since, a refresh handed out whatever the principal was entitled to at that moment. It is now limited to what the sign-in granted, narrowed to what the principal still holds. A grant with nothing left ends with `invalid_grant`, and new rights need a new sign-in.
-- **Filtered lists also hide what a scoped resource template lists**: `resources/list` only knew static URIs, so the entries of a template's `list` callback reached callers who could not read them, while `resources/templates/list` hid the template.
-- **Proofs at the token endpoint cannot use up the DPoP memory of token holders**: one replay cache served both, and anyone can present a proof to the token endpoint, made with a key of their own. The two are now remembered apart. A flood at the token endpoint still fails closed there, within its rate limit.
+- **A refresh never yields more than the grant**: when none of the requested scopes were left, or the principal had been
+  given more since, a refresh handed out whatever the principal was entitled to at that moment. It is now limited to
+  what the sign-in granted, narrowed to what the principal still holds. A grant with nothing left ends with
+  `invalid_grant`, and new rights need a new sign-in.
+- **Filtered lists also hide what a scoped resource template lists**: `resources/list` only knew static URIs, so the
+  entries of a template's `list` callback reached callers who could not read them, while `resources/templates/list` hid
+  the template.
+- **Proofs at the token endpoint cannot use up the DPoP memory of token holders**: one replay cache served both, and
+  anyone can present a proof to the token endpoint, made with a key of their own. The two are now remembered apart. A
+  flood at the token endpoint still fails closed there, within its rate limit.
 
 ### Fixed
 
 **Sessions and shutdown**
 
-- **Shutdown lets calls in flight finish** (up to 3 seconds) and then closes the sessions. Closing them first cut every call
+- **Shutdown lets calls in flight finish** (up to 3 seconds) and then closes the sessions. Closing them first cut every
+  call
   off from its client, so its answer arrived empty. New sessions get `503` during shutdown.
 - **A session no longer expires while a call runs or an event stream is open**: expiry only read when the last request had
   started, so a long call or a client just listening was cut off after the idle timeout (30 minutes by default). Idle time
@@ -233,7 +252,8 @@ Nothing to change in your code, but you may notice these. The details are in the
 - **HTTPS starts with the `tls` option alone, and with `MCP_TLS_*` or `[transport.tls]` alone.** The option needed the
   variables as well, and the variables alone crashed. `tls` is optional now, and without any paths the server refuses to
   start.
-- **A request body that is no JSON gets `400`** with a JSON-RPC parse error, one over the limit `413`. Both were `500`, and
+- **A request body that is no JSON gets `400`** with a JSON-RPC parse error, one over the limit `413`. Both were `500`,
+  and
   the answer does not quote the body.
 - **An unknown or foreign session gets a JSON-RPC error on its `404`**, on `/mcp` and on the legacy SSE message endpoint.
 - **A legacy SSE session id on `/mcp` counts as an unknown session.** It ended in a `500`.
@@ -245,7 +265,8 @@ Nothing to change in your code, but you may notice these. The details are in the
   Origin check.
 - **`headersTimeout` takes effect**: at 40 s it sat above the 30 s `requestTimeout`, which also runs while headers arrive,
   so it never fired. A test with a slow client confirms this. It is now 20 s, so slow headers are cut sooner.
-- **IPv6 loopback is recognised**: `new URL("http://[::1]:3000").hostname` is `[::1]`, so the `=== "::1"` comparisons never
+- **IPv6 loopback is recognised**: `new URL("http://[::1]:3000").hostname` is `[::1]`, so the `=== "::1"` comparisons
+  never
   matched, and client redirects, OIDC discovery and the CORS credential warning treated it as a remote host. All use
   `isLocalHost` now.
 - **The OAuth endpoints follow the specifications more closely**: HTTP Basic client authentication works for every grant
@@ -279,6 +300,19 @@ Nothing to change in your code, but you may notice these. The details are in the
 - **The event store is bounded by bytes**: it only counted streams and events, so large tool results could fill the heap
   well below both caps (1000 x 1000). New option `maxBytes`, default 64 MiB. Past it, the stream holding the most loses its
   oldest events, and a client that resumes from one of those gets no replay.
+- **The event store's `maxBytes` holds when every new stream is the largest**: the trim stopped at the stream holding
+  only the new event, without looking at the others.
+
+**Authorization server**
+
+- **An `oauth2` provider gets `response_type=code`**: only the presets sent it, so every sign-in through a provider with
+  explicit endpoints failed at a provider following RFC 6749.
+- **A client's document survives trouble at its site**: a read ahead of time that answered `5xx`, timed out or hit a TLS
+  failure dropped the document still held for the client, and with it the client's logins. A definite answer such as
+  `404` still drops it.
+- **A browser client can read refusals at `/token` and `/revoke`**: DPoP, assertion and `client_credentials` answers
+  came before the SDK's CORS layer, so without `MCP_CORS_ORIGIN` the browser hid them, the DPoP nonce included.
+- **A key that cannot be imported no longer stops a client's other keys** from being tried, in `private_key_jwt`.
 
 **Configuration**
 
@@ -289,14 +323,16 @@ Nothing to change in your code, but you may notice these. The details are in the
   problems listed; a missing one still only warns. The keys are strict at every depth of the framework's sections, and at
   the top level of a consumer's plain `z.object()` section; below that, and for `z.looseObject()` or `.catchall()`, the
   consumer's schema decides.
-- **Every setting with fixed options accepts them in any case**, in the environment and in the config file: `LOG_LEVEL=INFO`,
+- **Every setting with fixed options accepts them in any case**, in the environment and in the config file:
+  `LOG_LEVEL=INFO`,
   `level: INFO` or `MCP_HELMET_FRAME_OPTIONS=deny` (MP-Tool/komodo-mcp-server#191).
 - **Configuration errors are shorter and keep their hint** (MP-Tool/komodo-mcp-server#191): the constructor dropped
   `recoveryHint`, so every factory's hint was lost, and env and file validation attached the whole `ZodError` as `cause`,
   which Node prints in full on an uncaught error. The message already lists every issue.
 - **An invalid `OTEL_METRIC_EXPORT_INTERVAL` is a configuration error** naming the variable, instead of failing the start
   with a raw error.
-- **`NODE_ENV` and `OTEL_LOG_LEVEL` work from every config source**: both were read from `process.env`, which `.env` and the
+- **`NODE_ENV` and `OTEL_LOG_LEVEL` work from every config source**: both were read from `process.env`, which `.env` and
+  the
   config file never reach. With `NODE_ENV=production` in `.env`, errors kept logging stacks and context, and
   `[telemetry].log_level` had no effect. The documented default `none` was also wrong, the code always used `warn`: `warn`
   is now the documented default, so failing exports still reach the log.
@@ -312,16 +348,12 @@ Nothing to change in your code, but you may notice these. The details are in the
 - **`require()` and `mcp-server-framework/package.json` work**: the `exports` map only had an `import` condition, so both
   failed with `ERR_PACKAGE_PATH_NOT_EXPORTED`. Each entry now has a `default` condition, and the package is still ESM:
   `require()` needs a Node version with `require(esm)`, which all supported versions have.
-- **Published types keep their JSDoc**: `removeComments` also stripped the `.d.ts` files, so consumers saw no documentation
+- **Published types keep their JSDoc**: `removeComments` also stripped the `.d.ts` files, so consumers saw no
+  documentation
   in their editor. The package grows by the comments in the `.js` files as well.
 - **The README matches the code**: installation, Node and SDK versions, tool, resource and prompt signatures, the builder,
   config file names and keys, all settings in the environment and in files, the middleware chain, and process error
   handling were out of date or wrong. Its TypeScript examples now compile against the package.
-- **An `oauth2` provider gets `response_type=code`**: only the presets sent it, so every sign-in through a provider with explicit endpoints failed at a provider following RFC 6749.
-- **A client's document survives trouble at its site**: a read ahead of time that answered `5xx`, timed out or hit a TLS failure dropped the document still held for the client, and with it the client's logins. A definite answer such as `404` still drops it.
-- **A browser client can read refusals at `/token` and `/revoke`**: DPoP, assertion and `client_credentials` answers came before the SDK's CORS layer, so without `MCP_CORS_ORIGIN` the browser hid them, the DPoP nonce included.
-- **A key that cannot be imported no longer stops a client's other keys** from being tried, in `private_key_jwt`.
-- **The event store's `maxBytes` holds when every new stream is the largest**: the trim stopped at the stream holding only the new event, without looking at the others.
 
 ### Internal
 
@@ -336,7 +368,8 @@ Nothing to change in your code, but you may notice these. The details are in the
   `safeComplete` in place of per-registry copies; `registerFromFactory` lives in `BaseRegistry`.
 - Config files and programmatic options map to config keys through type-checked tables (`config/option-mapping.ts`).
   `resolveTlsConfig`, `resolveHttpModes` and `resolveSessionLimits` are the one source for what they resolve.
-- `createOAuthProviderCore` only wires the authorization server together now; authorization codes, the client store, pending
+- `createOAuthProviderCore` only wires the authorization server together now; authorization codes, the client store,
+  pending
   sign-ins and the credential login are modules of their own. The auth middleware's ways to authenticate share one ending,
   one challenge builder and one header reader; client refusals, `no-store` answers, login redirect pages, refusal texts,
   default scopes, clock tolerance and token digests each have one implementation in `oauth/`. Discovery judges private
@@ -345,26 +378,34 @@ Nothing to change in your code, but you may notice these. The details are in the
   warnings and errors share one buffer and are replayed in the order they occurred.
 - No runtime import cycles remain: `errors/core`, `config` and the Streamable HTTP transport each had one, and the
   transport no longer imports from `auth/`.
-- Removed code nothing reaches: `CompositeWriter`, `resetAllRegistries`, `LoggerInitError`, `WriterError`, `FormatterError`,
+- Removed code nothing reaches: `CompositeWriter`, `resetAllRegistries`, `LoggerInitError`, `WriterError`,
+  `FormatterError`,
   `logger/core/format.ts`, unused barrels in `logger/writers`, `logger/formatters` and `transport/sse`, the XFF warning in
   the rate limiter (the proxy guard answers first), the `default` branch and `activeSessionCount` of the Streamable HTTP
   transport (the router answers other methods), a header write in `validateProtocolVersion` the SDK never read, and 139
   names internal barrels re-exported for nobody.
-- `build:prod` starts from an empty `build/`: `tsc` leaves the output of deleted modules behind, so removed files could ship
+- `build:prod` starts from an empty `build/`: `tsc` leaves the output of deleted modules behind, so removed files could
+  ship
   with a local `npm pack`. A `prepack` script would not help here, as `.npmrc` sets `ignore-scripts`.
-- Corrected comments that had drifted: `MCP_SESSION_*` variables that do not exist, when `onBeforeTelemetryInit` runs, and the
+- Corrected comments that had drifted: `MCP_SESSION_*` variables that do not exist, when `onBeforeTelemetryInit` runs,
+  and the
   `enableJsonResponse` default (`false`, not `true`). Removed the `as Transport` casts; SDK 1.32 fixed the type mismatch that
   required them.
 - The release workflow runs typecheck, lint and build before it creates a release: `ci.yml` ran alongside it, so a broken
   commit with a new version was tagged and published anyway.
 - npm publishes the released commit: on `workflow_run` the checkout took the default branch's latest commit, so anything
   merged during the release would have been published under the new version.
-- API docs deploy after a release: a release created with `GITHUB_TOKEN` starts no `release` workflows, so the docs only ever
+- API docs deploy after a release: a release created with `GITHUB_TOKEN` starts no `release` workflows, so the docs only
+  ever
   ran by hand. The release workflow now dispatches them.
-- Workflow checkouts no longer keep the token in the git config, since none of them pushes, and release notes no longer link
+- Workflow checkouts no longer keep the token in the git config, since none of them pushes, and release notes no longer
+  link
   to an `examples/` directory that does not exist.
-- Removed more code nothing reaches, found by `knip`: `isSdkInitialized`, `resetServerMetrics`, `createServerMetrics`, `TELEMETRY_ENV_VARS`, `getContextValue`, `hasContext`, `withDpopKey`, and re-exports that were only kept alive by the larger public API.
-- The package build skips `__tests__` entirely: only `*.test.ts` was excluded, so a local test helper would have shipped with `npm pack`. The HTTP and HTTPS servers share one `listen()`.
+- Removed more code nothing reaches, found by `knip`: `isSdkInitialized`, `resetServerMetrics`, `createServerMetrics`,
+  `TELEMETRY_ENV_VARS`, `getContextValue`, `hasContext`, `withDpopKey`, and re-exports that were only kept alive by the
+  larger public API.
+- The package build skips `__tests__` entirely: only `*.test.ts` was excluded, so a local test helper would have shipped
+  with `npm pack`. The HTTP and HTTPS servers share one `listen()`.
 - `HealthRouterOptions.sseEnabled` replaces `SseInfoProvider`, whose session count nothing read any more.
 
 ### Dependencies
@@ -372,10 +413,12 @@ Nothing to change in your code, but you may notice these. The details are in the
 - Security updates: `proxy-addr` 2.0.8 (critical), `body-parser` 2.4.0, `qs` 6.17.1, `fast-uri` 3.1.9, `hono` 4.13.14,
   `@hono/node-server` 2.1.5, `ip-address` 10.7.5, `@grpc/grpc-js` 1.14.7; dev: `vite`, `vitest`, `markdown-it`,
   `source-map-js`, `brace-expansion`.
-- In-range refresh: `express` 5.3.0, `helmet` 8.3.0, `express-rate-limit` 8.7.2, `jose` 6.2.14, `yaml` 2.9.1, `eslint` 10.14.0
+- In-range refresh: `express` 5.3.0, `helmet` 8.3.0, `express-rate-limit` 8.7.2, `jose` 6.2.14, `yaml` 2.9.1, `eslint`
+  10.14.0
   and plugins, `typedoc` 0.28.20, `prettier` 3.9.10.
 - Still open: dev-only `minimatch` < 11.0.1, through `typedoc` and `typescript-eslint`. `npm audit --omit=dev` is clean.
-- OpenTelemetry on one release line: `sdk-node` was on 0.221 and the exporters and instrumentations on 0.219, which installed
+- OpenTelemetry on one release line: `sdk-node` was on 0.221 and the exporters and instrumentations on 0.219, which
+  installed
   a second copy of `core`, `resources` and the exporters. All are now pinned to 0.221.0 / 2.10.0: `sdk-node` pins its own
   dependencies exactly, so any range lets a second copy back in, and its types then no longer fit.
 - `@types/express` is a regular dependency: the public `.d.ts` files import `express`, so a consumer without it and with
