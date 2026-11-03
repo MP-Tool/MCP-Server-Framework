@@ -161,7 +161,12 @@ export class SseRequestHandler {
     const session = findOwnSession(this.sessionManager, sessionId, req);
     if (!session || session.transport.type !== "sse") {
       logger.warn(LogMessages.POST_REJECTED_SESSION_NOT_FOUND, endpoint, truncateId(sessionId));
-      res.status(HttpStatus.NOT_FOUND).send(TransportErrorMessage.SESSION_NOT_FOUND);
+      sendJsonRpcError(
+        res,
+        HttpStatus.NOT_FOUND,
+        JsonRpcErrorCode.SESSION_NOT_FOUND,
+        TransportErrorMessage.SESSION_NOT_FOUND,
+      );
       return;
     }
 

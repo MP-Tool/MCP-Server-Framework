@@ -94,7 +94,12 @@ export class StatefulHandler implements TransportRequestHandler {
     const transport = this.getTransport(sessionId, req);
     if (!transport) {
       logger.warn(LogMessages.POST_SESSION_NOT_FOUND, truncateId(sessionId));
-      res.status(HttpStatus.NOT_FOUND).send(TransportErrorMessage.SESSION_NOT_FOUND);
+      sendJsonRpcError(
+        res,
+        HttpStatus.NOT_FOUND,
+        JsonRpcErrorCode.SESSION_NOT_FOUND,
+        TransportErrorMessage.SESSION_NOT_FOUND,
+      );
       return;
     }
 
@@ -122,7 +127,12 @@ export class StatefulHandler implements TransportRequestHandler {
     const transport = this.getTransport(sessionId, req);
     if (!transport) {
       logger.warn(LogMessages.GET_SESSION_NOT_FOUND, truncateId(sessionId));
-      res.status(HttpStatus.NOT_FOUND).send(TransportErrorMessage.SESSION_NOT_FOUND_REINIT);
+      sendJsonRpcError(
+        res,
+        HttpStatus.NOT_FOUND,
+        JsonRpcErrorCode.SESSION_NOT_FOUND,
+        TransportErrorMessage.SESSION_NOT_FOUND_REINIT,
+      );
       return;
     }
 
@@ -170,7 +180,12 @@ export class StatefulHandler implements TransportRequestHandler {
 
     const transport = this.getTransport(sessionId, req);
     if (!transport) {
-      res.status(HttpStatus.NOT_FOUND).send(TransportErrorMessage.SESSION_NOT_FOUND);
+      sendJsonRpcError(
+        res,
+        HttpStatus.NOT_FOUND,
+        JsonRpcErrorCode.SESSION_NOT_FOUND,
+        TransportErrorMessage.SESSION_NOT_FOUND,
+      );
       return;
     }
 

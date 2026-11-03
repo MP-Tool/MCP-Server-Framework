@@ -205,6 +205,7 @@ here when you upgrade from 1.2.
 - `MCP_MAX_SESSIONS`, `[session] max_sessions` and `session.maxSessions` below 200 are valid. A transport limit that is not set follows the global one (legacy SSE stays at 50 at most).
 - Every setting with fixed options accepts them in any case, in the environment and in the config file: `LOG_LEVEL=INFO`, `level: INFO` or `MCP_HELMET_FRAME_OPTIONS=deny` (MP-Tool/komodo-mcp-server#191). `caseInsensitiveEnum` is available for a consumer's own settings.
 - A request body that is no JSON gets `400` with a JSON-RPC parse error, one over the limit `413`. Both were `500`, and the answer does not quote the body.
+- An unknown or foreign session gets a JSON-RPC error on its `404`, on `/mcp` and on the legacy SSE message endpoint. It was plain text.
 
 ### Changed
 
