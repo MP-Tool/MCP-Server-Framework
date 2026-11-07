@@ -7,12 +7,13 @@
 
 import type { OAuthRegisteredClientsStore } from "@modelcontextprotocol/sdk/server/auth/clients.js";
 import type { OAuthClientInformationFull } from "@modelcontextprotocol/sdk/shared/auth.js";
-import { InvalidClientMetadataError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
+import { CustomOAuthError, InvalidClientMetadataError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import { logger as baseLogger } from "../../../logger/index.js";
 import type { KeyedClient } from "./client-assertion.js";
 import type { RegisteredClient } from "./client-credentials.js";
 import { publicKeysOf } from "./client-keys.js";
 import { isClientIdentifierUrl, type createClientMetadataResolver } from "./client-metadata.js";
+import { parseClientRedirectUri } from "./http.js";
 import { BoundedMap } from "../../../utils/bounded-map.js";
 import { errorMessage } from "../../../utils/error-helpers.js";
 
@@ -68,6 +69,15 @@ export function createClientStore(options: {
         // may only be said by the document published there.
         if (clientMetadata && isClientIdentifierUrl(clientInfo.client_id)) {
           throw new InvalidClientMetadataError("A URL cannot be registered as client_id");
+        }
+        // A target this server would never send a code to is refused here, where the client
+        // names it, not after a person has signed in for it (RFC 7591 §3.2.2).
+        const refused = clientInfo.redirect_uris.find((uri) => parseClientRedirectUri(uri) === null);
+        if (refused !== undefined) {
+          throw new CustomOAuthError(
+            "invalid_redirect_uri",
+            `Redirect URI not allowed: ${refused.slice(0, 200)}. Use https, http on loopback, or an app scheme this server allows.`,
+          );
         }
         const client = asRegisteredClient(clientInfo);
         clients.set(client.client_id, client);

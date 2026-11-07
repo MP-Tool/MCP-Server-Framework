@@ -275,6 +275,10 @@ Nothing to change in your code, but you may notice these. The details are in the
 - **The OAuth endpoints follow the specifications more closely**: HTTP Basic client authentication works for every grant
   and is announced, every 401 carries a challenge, authorization responses carry `iss` (RFC 9207), and Protected Resource
   Metadata names the endpoint that was asked for. With auth on, a public plain-HTTP issuer is flagged at start.
+- **Dynamic client registration refuses redirect targets the server never sends a code to**, with
+  `invalid_redirect_uri` (RFC 7591). The rule was applied only after sign-in. So a client registered with `ftp:`, or
+  with `claude:` while that scheme was not allowed, got a login page. The person entered their password, and only then
+  was the redirect refused.
 
 **Tools, tasks, resources and prompts**
 
