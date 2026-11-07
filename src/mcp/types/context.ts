@@ -14,7 +14,7 @@
  * @module mcp/types/context
  */
 
-import type { ServerNotification } from "@modelcontextprotocol/sdk/types.js";
+import type { CallToolResult, ServerNotification } from "@modelcontextprotocol/sdk/types.js";
 import type { RequestTaskStore, RequestOptions } from "@modelcontextprotocol/sdk/shared/protocol.js";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import type {
@@ -405,6 +405,19 @@ export interface ToolContext {
 // ============================================================================
 
 /**
+ * The SDK's request-scoped task store, typed for task tools: the results it holds are tool
+ * results, so what `getTaskResult()` returns can be returned from `taskHandler.getTaskResult()`.
+ *
+ * @experimental MCP Tasks is an experimental SDK feature
+ */
+export interface TaskToolStore extends Omit<RequestTaskStore, "getTaskResult" | "storeTaskResult"> {
+  /** The result stored for a task. */
+  getTaskResult(taskId: string): Promise<CallToolResult>;
+  /** Stores a task's final result and its terminal status, and notifies the client. */
+  storeTaskResult(taskId: string, status: "completed" | "failed", result: CallToolResult): Promise<void>;
+}
+
+/**
  * Context passed to `taskHandler.createTask()` when initiating a new task.
  *
  * Extends the base tool context with access to the task store for creating
@@ -429,7 +442,7 @@ export interface TaskCreateContext extends ToolContext {
    * Provided by the SDK. The default implementation is `InMemoryTaskStore`.
    * Custom implementations (Redis, PostgreSQL) can be provided via server options.
    */
-  readonly taskStore: RequestTaskStore;
+  readonly taskStore: TaskToolStore;
 }
 
 /**
@@ -457,7 +470,7 @@ export interface TaskOperationContext extends ToolContext {
   /**
    * Request-scoped task store for retrieving task status and results.
    */
-  readonly taskStore: RequestTaskStore;
+  readonly taskStore: TaskToolStore;
 }
 
 // ============================================================================

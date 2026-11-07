@@ -247,6 +247,7 @@ export type {
   ToolContext,
   TaskCreateContext,
   TaskOperationContext,
+  TaskToolStore,
   ProgressData,
   ProgressReporter,
   PingHandler,

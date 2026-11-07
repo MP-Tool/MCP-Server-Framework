@@ -70,6 +70,7 @@ export type {
   AuditToolIoLevel,
   TaskCreateContext,
   TaskOperationContext,
+  TaskToolStore,
   SendNotificationFn,
   ProgressToken,
 } from "./context.js";

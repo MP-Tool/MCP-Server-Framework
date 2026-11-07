@@ -24,6 +24,7 @@ import type {
   TaskCreateContext,
   TaskOperationContext,
   TaskSupport,
+  TaskToolStore,
   ToolContext,
 } from "../../types/index.js";
 import { MCP_ATTRIBUTES } from "../../../telemetry/index.js";
@@ -57,6 +58,16 @@ const SdkBindingMessages = {
 
 /** Fixed, so a caller who is refused cannot choose how long the failed task stays in the store. */
 const FAILED_TASK_TTL_MS = 5 * 60 * 1000;
+
+/**
+ * The SDK's task store, typed for what it holds here.
+ *
+ * @sdk-constraint — the SDK types stored results as the generic `Result`; only task tools write to a
+ * session's task store, and what they store are tool results (see `createScrubbingTaskStore`).
+ */
+function asTaskToolStore(store: RequestTaskStore): TaskToolStore {
+  return store as TaskToolStore;
+}
 
 /** The span's operation attribute for each task operation. */
 const TASK_SPAN_OPERATIONS = {
@@ -261,39 +272,40 @@ export class TaskToolRegistry extends BaseRegistry<TaskToolDefinition> implement
    */
   private static buildCreateContext(
     taskSupport: TaskSupport,
-    extra: SdkRequestExtra & Pick<TaskCreateContext, "taskStore">,
+    extra: SdkRequestExtra & { readonly taskStore: RequestTaskStore },
     binding: TaskToolBinding,
   ): TaskCreateContext {
     const { jsonResponse, stateless, logger } = binding;
+    const store = asTaskToolStore(extra.taskStore);
     const direct = callChannel(extra, jsonResponse);
     const clientPolls = !jsonResponse && (taskSupport === "required" || extra.taskRequestedTtl !== undefined);
 
     let taskId: string | undefined;
-    const trackingStore: RequestTaskStore = {
-      ...extra.taskStore,
+    const trackingStore: TaskToolStore = {
+      ...store,
       createTask: async (params) => {
-        const task = await extra.taskStore.createTask(params);
+        const task = await store.createTask(params);
         taskId = task.taskId;
         return task;
       },
     };
-    const channel = clientPolls ? TaskToolRegistry.taskChannel(extra.taskStore, () => taskId, direct, logger) : direct;
+    const channel = clientPolls ? TaskToolRegistry.taskChannel(store, () => taskId, direct, logger) : direct;
 
     return {
       ...buildRequestContext(extra, stateless, noTaskAudit),
-      taskStore: clientPolls ? trackingStore : extra.taskStore,
+      taskStore: clientPolls ? trackingStore : store,
       ...buildClientRequests(binding, channel),
     };
   }
 
   /** The context of `getTask` and `getTaskResult`, which answer a request of their own. */
   private static buildOperationContext(
-    extra: SdkRequestExtra & Pick<TaskOperationContext, "taskStore" | "taskId">,
+    extra: SdkRequestExtra & Pick<TaskOperationContext, "taskId"> & { readonly taskStore: RequestTaskStore },
     binding: TaskToolBinding,
   ): TaskOperationContext {
     return {
       ...buildRequestContext(extra, binding.stateless, noTaskAudit),
-      taskStore: extra.taskStore,
+      taskStore: asTaskToolStore(extra.taskStore),
       taskId: extra.taskId,
       ...buildClientRequests(binding, callChannel(extra, binding.jsonResponse)),
     };
@@ -305,7 +317,7 @@ export class TaskToolRegistry extends BaseRegistry<TaskToolDefinition> implement
    * Until the task exists the client has no id to poll, so the request goes the direct way.
    */
   private static taskChannel(
-    taskStore: RequestTaskStore,
+    taskStore: Pick<TaskToolStore, "updateTaskStatus">,
     currentTaskId: () => string | undefined,
     direct: ClientRequestChannel,
     logger: TaskToolBinding["logger"],
