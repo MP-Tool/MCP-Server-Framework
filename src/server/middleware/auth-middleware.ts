@@ -42,7 +42,8 @@ import { HttpStatus, JsonRpcErrorCode } from "../../errors/index.js";
 import { TransportErrorMessage } from "../../errors/core/messages.js";
 import { logger as baseLogger } from "../../logger/index.js";
 import { logSecurityEvent } from "./logging.js";
-import { createFailureBudget } from "./failure-budget.js";
+import { createCredentialGuard } from "./credential-guard.js";
+import { logAuditEvent } from "../../logger/audit/index.js";
 import { errorMessage } from "../../utils/error-helpers.js";
 import { sendJsonRpcError } from "../transport/json-rpc-response.js";
 import { missingScopes } from "../../utils/scopes.js";
@@ -77,13 +78,15 @@ const logger = baseLogger.child({ component: LOG_COMPONENT });
 const MAX_TOKEN_LENGTH = 4096;
 
 /**
- * Budget of rejected header credentials per client address before further attempts are
- * answered with 429 — slows guessing and keeps a flood of bad credentials from being relayed
- * to the service that verifies them. Only rejections are charged: a client that authenticates
- * correctly is never limited by this, whatever its request volume.
+ * Lockout for header credentials (see `credential-guard.ts`): an address that presents this many
+ * different wrong credentials in the window is answered with 429 until the window ends. A
+ * credential that was accepted within the last day still passes; one that was just rejected is
+ * answered from memory, so a client retrying a stale key is not relayed to the verifying service.
  */
 const HEADER_AUTH_MAX_FAILURES = 20;
 const HEADER_AUTH_FAILURE_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
+const HEADER_AUTH_REJECTED_FOR_MS = 60 * 1000;
+const HEADER_AUTH_PROVEN_FOR_MS = 24 * 60 * 60 * 1000;
 
 // ============================================================================
 // Types
@@ -405,8 +408,8 @@ function withDpop(
 }
 
 /**
- * The address a rejected credential is charged to — keyed as the rate limiter keys clients
- * (an IPv6 client by its network, so it cannot dodge the budget by rotating addresses).
+ * The address a rejected credential is counted against — keyed as the rate limiter keys clients
+ * (an IPv6 client by its network, so it cannot dodge the lockout by rotating addresses).
  */
 function clientAddressKey(req: Request): string {
   return req.ip ? ipKeyGenerator(req.ip) : "unknown";
@@ -425,7 +428,12 @@ function withRequestAuthenticators(
   authenticators: readonly RequestAuthenticator[],
   flow: AuthFlow,
 ): RequestHandler {
-  const failures = createFailureBudget({ max: HEADER_AUTH_MAX_FAILURES, windowMs: HEADER_AUTH_FAILURE_WINDOW_MS });
+  const guard = createCredentialGuard({
+    maxDistinctFailures: HEADER_AUTH_MAX_FAILURES,
+    windowMs: HEADER_AUTH_FAILURE_WINDOW_MS,
+    rejectedForMs: HEADER_AUTH_REJECTED_FOR_MS,
+    provenForMs: HEADER_AUTH_PROVEN_FOR_MS,
+  });
 
   const reject = (req: Request, res: Response, status: number, error: string, message: string): void => {
     logAuthRejection(req, status);
@@ -439,25 +447,28 @@ function withRequestAuthenticators(
       return;
     }
 
-    const authenticator = authenticators.find((candidate) => candidate.matches(req.headers));
-    if (!authenticator) {
+    const presented = presentedCredential(authenticators, req);
+    if (!presented) {
       tokenAuth(req, res, next);
       return;
     }
+    const { authenticator, credential } = presented;
 
-    // Checked before the credential is verified, so a client that has used up its failure
-    // budget is turned away without the credential being looked at.
-    const client = clientAddressKey(req);
-    const lockedForMs = failures.lockedForMs(client);
-    if (lockedForMs > 0) {
+    const address = clientAddressKey(req);
+    const decision = guard.decide(address, credential);
+    if (decision.kind === "locked") {
       logAuthRejection(req, HttpStatus.TOO_MANY_REQUESTS);
-      res.setHeader("Retry-After", String(Math.ceil(lockedForMs / 1000)));
+      res.setHeader("Retry-After", String(Math.ceil(decision.retryAfterMs / 1000)));
       sendJsonRpcError(
         res,
         HttpStatus.TOO_MANY_REQUESTS,
         JsonRpcErrorCode.SERVER_ERROR,
         TransportErrorMessage.RATE_LIMIT_EXCEEDED,
       );
+      return;
+    }
+    if (decision.kind === "rejected") {
+      reject(req, res, HttpStatus.UNAUTHORIZED, "invalid_token", "Invalid credentials");
       return;
     }
 
@@ -477,10 +488,23 @@ function withRequestAuthenticators(
       }
 
       if (authInfo === null) {
-        failures.recordFailure(client);
+        if (guard.recordRejected(address, credential)) {
+          logAuditEvent({
+            category: "auth",
+            action: "credential_lockout",
+            outcome: "denied",
+            detail: {
+              scheme: authenticator.name,
+              address,
+              differentCredentials: HEADER_AUTH_MAX_FAILURES,
+              lockedForSeconds: HEADER_AUTH_FAILURE_WINDOW_MS / 1000,
+            },
+          });
+        }
         reject(req, res, HttpStatus.UNAUTHORIZED, "invalid_token", "Invalid credentials");
         return;
       }
+      guard.recordAccepted(address, credential);
       const shortfall = await completeAuth(req, authInfo, flow);
       if (shortfall !== undefined) {
         reject(req, res, HttpStatus.FORBIDDEN, "insufficient_scope", shortfall);
@@ -489,6 +513,18 @@ function withRequestAuthenticators(
       next();
     })();
   };
+}
+
+/** The first authenticator that finds a credential of its scheme on the request, with that credential. */
+function presentedCredential(
+  authenticators: readonly RequestAuthenticator[],
+  req: Request,
+): { readonly authenticator: RequestAuthenticator; readonly credential: string } | undefined {
+  for (const authenticator of authenticators) {
+    const credential = authenticator.credential(req.headers);
+    if (credential !== undefined) return { authenticator, credential };
+  }
+  return undefined;
 }
 
 /** `required` + `bearer`: SDK bearer auth + optional `onAuthenticated` post-processing. */

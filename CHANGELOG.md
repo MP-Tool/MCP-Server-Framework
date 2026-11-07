@@ -130,7 +130,10 @@ Nothing to change in your code, but you may notice these. The details are in the
   `MCP_AUTH_REDIRECT_SCHEMES` or `[auth].redirect_schemes`. Script and local-file schemes are always refused. The login
   page names such a redirect by its scheme and warns about it like a loopback address: any local app can claim one.
 - **Header credentials**: `AuthOptions.requestAuthenticators` lets a server accept credentials such as an API key in a
-  header of its own, with failed attempts counted against a per-client budget.
+  header of its own. An authenticator names the request's credential (`credential()`) and verifies it (`authenticate()`).
+  Guessing is locked out per address: 20 different wrong credentials in 15 minutes get `429` until the window ends. A
+  client retrying one stale credential locks nobody out and is answered from memory for a minute instead of being relayed
+  to the verifying service, and a credential accepted within the last day passes a lock.
 - **Local logins**: several methods on one page, rotating refresh tokens, and requested scopes and resource indicators are
   honoured. Providers are contacted on demand, so a provider that is down neither delays nor breaks the start.
 - `resolveAuthConfig` reads pre-registered clients, token lifetimes, client metadata and DPoP switches and one OIDC

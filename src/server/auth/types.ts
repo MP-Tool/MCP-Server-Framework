@@ -99,13 +99,19 @@ export function isFullOAuthProvider(provider: AuthProvider): provider is OAuthSe
  *
  * Authenticators are consulted only for requests **without** an `Authorization: Bearer`
  * token; a request that presents a token is always decided by the token path. A request
- * that no authenticator recognises falls through to the regular bearer challenge (401).
+ * that carries no credential of any authenticator falls through to the regular bearer
+ * challenge (401).
+ *
+ * Guessing is locked out per client address: one that presents 20 different wrong credentials
+ * within 15 minutes gets 429 until the window ends. A credential accepted within the last day
+ * still passes, and one that was just rejected is answered without calling
+ * {@link RequestAuthenticator.authenticate} again for a minute.
  *
  * @example
  * ```typescript
  * const apiKeyHeader: RequestAuthenticator = {
  *   name: 'api-key',
- *   matches: (headers) => typeof headers['x-api-key'] === 'string',
+ *   credential: (headers) => (typeof headers['x-api-key'] === 'string' ? headers['x-api-key'] : undefined),
  *   authenticate: async (headers) => {
  *     const user = await lookupApiKey(headers['x-api-key'] as string);
  *     return user ? { token: '', clientId: user.id, scopes: user.scopes } : null;
@@ -117,17 +123,18 @@ export interface RequestAuthenticator {
   /** Short name of the scheme, used in logs and audit entries (e.g. `"api-key"`). */
   readonly name: string;
   /**
-   * Whether the request carries a credential of this scheme. Must be cheap and must not
-   * verify anything — it only decides whether {@link authenticate} is responsible. A request
-   * no authenticator matches gets the regular bearer challenge.
+   * The request's credential of this scheme, everything that is verified together (e.g. key and
+   * secret joined), or `undefined` when it carries none. Must be cheap and must not verify
+   * anything: it decides whether {@link authenticate} is responsible, and identifies the
+   * credential for the lockout, which keeps only a keyed digest of it.
    */
-  matches(headers: IncomingHttpHeaders): boolean;
+  credential(headers: IncomingHttpHeaders): string | undefined;
   /**
-   * Verify the credential of a request that {@link matches}.
+   * Verify the credential of a request that has one ({@link credential}).
    *
    * @returns {@link AuthInfo} when the credential is valid, `null` when it is not (the
-   *   request is rejected with 401 and counted against the client's failure budget).
-   *   Throwing is treated as a server error.
+   *   request is rejected with 401 and counts toward the lockout of the client's address).
+   *   Throwing is treated as a server error and counts toward nothing.
    */
   authenticate(headers: IncomingHttpHeaders): Promise<AuthInfo | null>;
 }
