@@ -48,6 +48,7 @@ import type { LogNotificationHandler, McpLogLevel } from "../../logger/core/inde
 import { MCP_LEVEL_ORDER } from "../../logger/core/constants.js";
 import { errorMessage } from "../../utils/error-helpers.js";
 import { once } from "../../utils/once.js";
+import { portableJsonSchema } from "../../utils/portable-json-schema.js";
 import { UriTemplate } from "@modelcontextprotocol/sdk/shared/uriTemplate.js";
 
 // ============================================================================
@@ -162,6 +163,9 @@ const LogMessages = {
   SCOPE_FILTER_INSTALLED:
     "Scope-filtered list handlers installed (tools: %d, resources: %d, templates: %d, prompts: %d scoped)",
   SCOPE_FILTER_SKIPPED: "No scoped capabilities — scope-filtered list handlers not needed",
+  PORTABLE_SCHEMAS_UNAVAILABLE:
+    "Tool schemas are listed as the SDK writes them (not in portable form): SDK _requestHandlers is unavailable — " +
+    "may indicate an incompatible SDK version",
 } as const;
 
 // ============================================================================
@@ -535,29 +539,21 @@ export class McpSession implements LogNotificationHandler {
       return;
     }
 
-    // @sdk-constraint — Scope-based list *visibility* filtering relies on the private
-    // `_requestHandlers` Map on the SDK's Protocol class. This is NOT a public SDK API and may
-    // break on an SDK version bump. If the field is absent or renamed, list filtering silently
-    // degrades to a no-op: scoped tools/resources/prompts become VISIBLE in the `*/list`
-    // responses regardless of token scopes. This is a **visibility-only** degradation — call-time
-    // scope enforcement is independent (`checkScopes` on every tool call, resource read,
-    // and prompt get), so an unauthorized capability still cannot be invoked.
-    //
-    // Long-term fix: request a public list-handler override API from the SDK maintainers.
-    const rawHandlers = (this.sdk.server as unknown as Record<string, unknown>)._requestHandlers;
-
-    if (!rawHandlers || !(rawHandlers instanceof Map)) {
+    // If the SDK's handler map is unavailable, list filtering degrades to a no-op: scoped
+    // tools/resources/prompts become VISIBLE in the `*/list` responses regardless of token
+    // scopes. This is a **visibility-only** degradation — call-time scope enforcement is
+    // independent (`checkScopes` on every tool call, resource read, and prompt get), so an
+    // unauthorized capability still cannot be invoked.
+    const handlers = this.sdkRequestHandlers();
+    if (!handlers) {
       this.logger.error(
-        "Scope-filtered list VISIBILITY disabled: SDK _requestHandlers is %s — scoped " +
+        "Scope-filtered list VISIBILITY disabled: SDK _requestHandlers is unavailable — scoped " +
           "tools/resources/prompts will be LISTED regardless of token scopes (call-time scope " +
           "enforcement is unaffected, so they still cannot be invoked). May indicate an " +
           "incompatible SDK version.",
-        rawHandlers === undefined ? "undefined" : typeof rawHandlers,
       );
       return;
     }
-
-    const handlers = rawHandlers as Map<string, (...args: unknown[]) => Promise<Record<string, unknown>>>;
 
     const anonymousScopes = this.options.anonymousScopes;
 
@@ -609,8 +605,56 @@ export class McpSession implements LogNotificationHandler {
   }
 
   // ─────────────────────────────────────────────────────────────────────────
+  // Portable Tool Schemas
+  // ─────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Sends tool schemas in portable form ({@link portableJsonSchema}): `tools/list` stays the
+   * SDK's, and each tool's `inputSchema` and `outputSchema` is rewritten on the way out — the
+   * forms Zod 4 writes for free-form objects and nullable values are valid but not portable.
+   *
+   * Call this AFTER all tools have been registered.
+   */
+  registerPortableToolSchemas(): void {
+    const handlers = this.sdkRequestHandlers();
+    if (!handlers) {
+      this.logger.warn(LogMessages.PORTABLE_SCHEMAS_UNAVAILABLE);
+      return;
+    }
+    const original = handlers.get("tools/list");
+    if (!original) return; // no tools
+    handlers.set("tools/list", async (request: unknown, extra: unknown) => {
+      const result = await original(request, extra);
+      const tools = (result["tools"] ?? []) as Array<Record<string, unknown>>;
+      return {
+        ...result,
+        tools: tools.map((tool) => ({
+          ...tool,
+          ...(tool["inputSchema"] !== undefined && { inputSchema: portableJsonSchema(tool["inputSchema"]) }),
+          ...(tool["outputSchema"] !== undefined && { outputSchema: portableJsonSchema(tool["outputSchema"]) }),
+        })),
+      };
+    });
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
   // Private Helpers
   // ─────────────────────────────────────────────────────────────────────────
+
+  /**
+   * The SDK's request handlers, for list handlers that wrap the SDK's own.
+   *
+   * @sdk-constraint — relies on the private `_requestHandlers` Map on the SDK's Protocol class.
+   * This is NOT a public SDK API and may break on an SDK version bump; callers then degrade to
+   * the SDK's unwrapped handlers. Long-term fix: a public list-handler override API in the SDK.
+   */
+  private sdkRequestHandlers():
+    Map<string, (request: unknown, extra: unknown) => Promise<Record<string, unknown>>> | undefined {
+    const handlers = (this.sdk.server as unknown as Record<string, unknown>)["_requestHandlers"];
+    return handlers instanceof Map
+      ? (handlers as Map<string, (request: unknown, extra: unknown) => Promise<Record<string, unknown>>>)
+      : undefined;
+  }
 
   /**
    * Sets up lifecycle callbacks on the underlying SDK server.

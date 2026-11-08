@@ -243,6 +243,13 @@ Nothing to change in your code, but you may notice these. The details are in the
 
 ### Fixed
 
+**Tool schemas**
+
+- **Tool schemas are portable.** Zod 4 writes `additionalProperties: {}` for a free-form object and `type: ["string",
+  "null"]` for a nullable value — valid JSON Schema, but MCP Inspector flags both, and clients that map tool schemas
+  onto a single-`type` dialect may reject the tool. `tools/list` now sends `additionalProperties: true` and `anyOf`
+  branches with one `type` each; the meaning is the same.
+
 **Sessions and shutdown**
 
 - **Shutdown lets calls in flight finish** (up to 3 seconds) and then closes the sessions. Closing them first cut every

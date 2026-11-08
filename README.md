@@ -136,6 +136,8 @@ defineTool({
   output: z.object({ sum: z.number() }),
   handler: async ({ a, b }) => structured({ sum: a + b }),
 });
+// tools/list sends schemas in portable form: a free-form object (z.record(z.string(), z.unknown()))
+// says `additionalProperties: true`, a nullable value (.nullable()) is an `anyOf` of single types.
 
 // Resources — static URI-based content
 defineResource({

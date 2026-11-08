@@ -212,6 +212,9 @@ export class McpSessionFactory {
       session.registerSetLevelHandler();
     }
 
+    // Tool schemas go out in portable form (free-form objects, nullable values).
+    session.registerPortableToolSchemas();
+
     // Install scope-filtered list handlers when opted in via auth.scopeFilterCapabilities,
     // OR when anonymous requests are scope-restricted (so sensitive tools are hidden from
     // tools/list for unauthenticated callers, not just rejected on call).
