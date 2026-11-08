@@ -181,4 +181,10 @@ jobs:
           **Package:** \`mcp-server-framework@${VERSION}\`
           
           📦 [View on npm](https://www.npmjs.com/package/mcp-server-framework/v/${VERSION})
+
+          Published by version only: npm needs a dist-tag for every publish, so it went out under the
+          helper tag \`pending\` (\`publishConfig.tag\`), and \`latest\` did not move. Trusted Publishing
+          cannot change dist-tags — remove the helper tag yourself:
+
+          \`npm dist-tag rm mcp-server-framework pending\`
           EOF

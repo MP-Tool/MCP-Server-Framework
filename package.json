@@ -79,7 +79,7 @@
   ],
   "publishConfig": {
     "access": "public",
-    "tag": "next"
+    "tag": "pending"
   },
   "scripts": {
     "build": "tsc",

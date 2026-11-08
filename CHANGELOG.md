@@ -438,7 +438,7 @@ Nothing to change in your code, but you may notice these. The details are in the
 - The package build skips `__tests__` entirely: only `*.test.ts` was excluded, so a local test helper would have shipped
   with `npm pack`. The HTTP and HTTPS servers share one `listen()`.
 - `HealthRouterOptions.sseEnabled` replaces `SseInfoProvider`, whose session count nothing read any more.
-- npm publishes 1.3.0 under the `next` tag; `latest` stays at 1.2.0, so a consumer on `^1.2.0` keeps getting 1.2.0 until it moves to `~1.3.0` itself.
+- npm publishes by version only: 1.3.0 goes out under a helper tag that is removed afterwards, and `latest` stays at 1.2.0, so a consumer on `^1.2.0` keeps getting 1.2.0 until it moves to `~1.3.0` itself. Ask for the version you want (`mcp-server-framework@1.3.0`, or a range).
 
 ### Dependencies
 
