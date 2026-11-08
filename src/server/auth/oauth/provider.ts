@@ -197,17 +197,17 @@ export interface CreateOAuthProviderOptions {
   /**
    * Clients that identify themselves by URL (Client ID Metadata Documents): the `client_id`
    * is an `https:` URL and this server fetches the client's metadata from it — from public
-   * addresses only, without following redirects. On unless set to `false`; pass a policy to
-   * restrict the hosts such clients are accepted from. Needs outbound HTTPS.
+   * addresses only, without following redirects. Off unless set to `true` or a policy, which
+   * restricts the hosts such clients are accepted from. Needs outbound HTTPS.
    *
-   * @default true
+   * @default false
    */
   readonly clientMetadata?: boolean | ClientMetadataPolicy;
   /**
    * Tokens bound to a key of the client (DPoP, RFC 9449). It is the client's choice per
    * request; a client that sends no proof gets bearer tokens as before.
    *
-   * @default true
+   * @default false
    */
   readonly dpop?: boolean;
   /** Lifetime of server-issued access tokens in ms. @default 3600000 (1 hour) */

@@ -362,12 +362,11 @@ export const frameworkEnvSchema = z
     /**
      * Whether clients may identify themselves by URL (Client ID Metadata Documents): the
      * `client_id` is an `https:` URL and the server fetches the client's metadata from it.
-     * Needs outbound HTTPS from the server; switch it off where there is none, and clients
-     * register dynamically instead.
+     * Needs outbound HTTPS from the server. Off by default: clients register dynamically.
      *
-     * @default true
+     * @default false
      */
-    MCP_AUTH_CLIENT_METADATA: booleanFromEnv(true),
+    MCP_AUTH_CLIENT_METADATA: booleanFromEnv(false),
 
     /**
      * Hosts from which client metadata documents are accepted (comma-separated; `*.example.com`
@@ -391,9 +390,9 @@ export const frameworkEnvSchema = z
      * Whether clients may have their tokens bound to a key of theirs (DPoP, RFC 9449). It is
      * the client's choice per request; this only decides whether the server offers it.
      *
-     * @default true
+     * @default false
      */
-    MCP_AUTH_DPOP: booleanFromEnv(true),
+    MCP_AUTH_DPOP: booleanFromEnv(false),
 
     /**
      * Shorthand for one OIDC sign-in provider — the environment-variable form of an

@@ -119,12 +119,13 @@ Nothing to change in your code, but you may notice these. The details are in the
 - **Token store**: server-issued opaque tokens, stored only as SHA-256 digests, bound to client and resource. Refresh
   tokens rotate on every use, and replaying a rotated one revokes the whole grant.
 - **DPoP** (RFC 9449): tokens bound to a key of the client, with single-use proofs and server nonces, verified by the auth
-  middleware. On by default; `MCP_AUTH_DPOP=false` switches it off.
+  middleware. Off by default; `MCP_AUTH_DPOP=true` (or `dpop: true`) switches it on.
 - **`private_key_jwt`** (RFC 7523): clients authenticate with a signed assertion instead of a shared secret.
 - **`client_credentials`** (OAuth 2.1): non-interactive tokens for pre-registered machine clients, including revocation.
 - **Client ID Metadata Documents**: a client can identify itself by an HTTPS URL, as MCP specifies. The document is
   fetched
-  through the SSRF-safe path. On by default; `MCP_AUTH_CLIENT_METADATA=false` switches it off.
+  through the SSRF-safe path. Off by default, because it needs outbound HTTPS; `MCP_AUTH_CLIENT_METADATA=true` (or
+  `clientMetadata`) switches it on.
 - **Private-use redirect schemes** (#12, thanks to DUC750): reverse-domain schemes like `com.example.app:` work out of the
   box. Short ones like `claude:` go against RFC 8252 and the MCP specification, so the operator lists them in
   `MCP_AUTH_REDIRECT_SCHEMES` or `[auth].redirect_schemes`. Script and local-file schemes are always refused. The login

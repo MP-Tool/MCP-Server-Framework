@@ -134,7 +134,7 @@ export function createOAuthProviderCore(
     clientCredentials,
     renderLoginPage,
   } = options;
-  const dpopEnabled = options.dpop !== false;
+  const dpopEnabled = options.dpop === true;
 
   const loginPage: Required<LoginPageRenderer> = { ...defaultLoginPage, ...renderLoginPage };
 
@@ -168,7 +168,7 @@ export function createOAuthProviderCore(
   // the specification allows is for a server that itself runs on the loopback interface —
   // a development set-up — and it is not available to any other.
   const clientMetadata =
-    options.clientMetadata === false
+    options.clientMetadata === undefined || options.clientMetadata === false
       ? undefined
       : createClientMetadataResolver({
           ...(typeof options.clientMetadata === "object" ? options.clientMetadata : {}),

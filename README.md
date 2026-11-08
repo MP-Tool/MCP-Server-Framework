@@ -329,10 +329,10 @@ Own sections are added with `registerConfigSection()`.
 | `MCP_AUTH_ACCESS_TOKEN_TTL` | `access_token_ttl` | `1h` | Lifetime of the access tokens this server issues |
 | `MCP_AUTH_REFRESH_TOKEN_TTL` | `refresh_token_ttl` | `30d` | Lifetime of its refresh tokens, rotated on every use |
 | `MCP_AUTH_API_KEY_HEADER` | `api_key_header` | `false` | Opt-in for header-based API keys, reported as `apiKeyHeader` |
-| `MCP_AUTH_CLIENT_METADATA` | `client_metadata` | `true` | Clients may identify themselves by URL (Client ID Metadata Documents) |
+| `MCP_AUTH_CLIENT_METADATA` | `client_metadata` | `false` | Clients may identify themselves by URL (Client ID Metadata Documents) |
 | `MCP_AUTH_CLIENT_METADATA_HOSTS` | `client_metadata_hosts` | — | Hosts such documents are accepted from (`*.example.com` works) |
 | `MCP_AUTH_REDIRECT_SCHEMES` | `redirect_schemes` | — | Private-use redirect schemes accepted beyond the reverse-domain ones |
-| `MCP_AUTH_DPOP` | `dpop` | `true` | Clients may bind their tokens to a key of theirs (DPoP) |
+| `MCP_AUTH_DPOP` | `dpop` | `false` | Clients may bind their tokens to a key of theirs (DPoP) |
 
 One machine client and one OIDC provider can be set through the environment; the config file takes
 any number as tables:
@@ -565,7 +565,8 @@ passes `{ ownLogin: true }`, and `{ defaultEnabled: false }` keeps auth opt-in.
 A sign-in through a provider ends in a token of this server, and provider tokens are neither accepted
 nor passed on. By default the provider's subject is the principal and `grantedScopes` its scopes;
 `upstreamLogin.resolve` decides differently.
-Clients can identify themselves by URL (Client ID Metadata Documents) and bind tokens to a key (DPoP).
+Clients can identify themselves by URL (Client ID Metadata Documents) and bind tokens to a key (DPoP),
+once the server switches these on (`clientMetadata`, `dpop`).
 
 Redirect URIs are limited to `https`, loopback `http`, and private-use schemes with a dot (RFC 8252);
 `MCP_AUTH_REDIRECT_SCHEMES` allows others, such as `claude`.

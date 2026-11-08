@@ -303,9 +303,9 @@ export interface OAuthProviderCoreOptions {
   readonly localLogin?: LocalLoginConfig | readonly LocalLoginConfig[];
   /** Enables the `client_credentials` grant for machine clients. */
   readonly clientCredentials?: ClientCredentialsConfig;
-  /** Clients that identify themselves by URL (see {@link ClientMetadataPolicy}). @default true */
+  /** Clients that identify themselves by URL (see {@link ClientMetadataPolicy}). @default false */
   readonly clientMetadata?: boolean | ClientMetadataPolicy;
-  /** Tokens bound to a key of the client (DPoP, RFC 9449), for clients that ask for it. @default true */
+  /** Tokens bound to a key of the client (DPoP, RFC 9449), for clients that ask for it. @default false */
   readonly dpop?: boolean;
   /** Lifetime of server-issued access tokens in ms. @default 3600000 (1 hour) */
   readonly accessTokenTtlMs?: number;
