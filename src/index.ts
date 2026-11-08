@@ -361,6 +361,7 @@ export {
   type MessageParams,
   durationSchema,
   caseInsensitiveEnum,
+  FRAMEWORK_VERSION,
 } from "./utils/index.js";
 
 export { iconFromFile } from "./mcp/icon.js";

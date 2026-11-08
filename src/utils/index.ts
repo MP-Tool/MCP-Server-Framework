@@ -21,6 +21,7 @@ export {
 
 // Re-export string helpers
 export { interpolate, type MessageParams } from "./string-helpers.js";
+export { FRAMEWORK_VERSION } from "./framework-version.js";
 
 // Re-export Zod schema helpers
 export { booleanFromEnv, optionalBooleanFromEnv, durationSchema, caseInsensitiveEnum } from "./zod-helpers.js";

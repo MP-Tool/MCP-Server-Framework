@@ -141,6 +141,7 @@ Nothing to change in your code, but you may notice these. The details are in the
   provider
   from the environment (`MCP_AUTH_OIDC_*`, `MCP_AUTH_SERVICE_CLIENT_*`) or `[auth]`.
 - `caseInsensitiveEnum` for a consumer's own settings with fixed options.
+- **`FRAMEWORK_VERSION`**: the framework's own version, for a server that reports what it runs on (a health check, diagnostics).
 - **Sign-in hooks learn who is asking**: `localLogin.verify`, `clientCredentials.authenticate` (`request.caller`), a
   request authenticator's `authenticate`, `upstreamLogin.resolve` and `RevalidatePrincipal` receive a `CallerInfo` with
   the client's address — the connection's peer, or with `MCP_TRUST_PROXY` the client a trusted proxy names. A hook that
