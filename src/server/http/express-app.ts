@@ -75,6 +75,7 @@ import { errorMessage } from "../../utils/error-helpers.js";
 import { HttpStatus, JsonRpcErrorCode } from "../../errors/index.js";
 import { TransportErrorMessage } from "../../errors/core/messages.js";
 import { sendJsonRpcError } from "../transport/json-rpc-response.js";
+import { callerScope } from "../auth/caller.js";
 
 const logger = baseLogger.child({
   component: TRANSPORT_LOG_COMPONENTS.HTTP_SERVER,
@@ -654,6 +655,10 @@ export function createExpressApp(
   if (options?.trustProxy !== undefined) {
     app.set("trust proxy", options.trustProxy);
   }
+
+  // Who is asking — for whatever runs on the request's behalf without being handed it (tool
+  // handlers, provider methods). After trust proxy, which decides what `req.ip` is.
+  app.use(callerScope);
 
   // API Access Log — mounted first so every request is captured, including ones
   // later rejected by DNS-rebinding protection, auth, or rate limiting.

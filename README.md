@@ -574,7 +574,9 @@ a request authenticator's `authenticate`, `upstreamLogin.resolve` and `revalidat
 names. When the hook checks the credential at another service, pass it on as a proxy would
 (`Forwarded: for=…`, RFC 7239, or `X-Forwarded-For`), so that service limits each caller and not this
 server. When that service refuses further attempts for now, throw `TooManyAttemptsError(retryAfterSeconds)`:
-the client gets `429` with `Retry-After` instead of a server error.
+the client gets `429` with `Retry-After` instead of a server error. A tool learns its caller the same way
+(`context.caller`), for every request it makes to another service on the caller's behalf; code without a
+context at hand (a resource handler, a shared client) reads `currentCaller()`.
 
 Redirect URIs are limited to `https`, loopback `http`, and private-use schemes with a dot (RFC 8252);
 `MCP_AUTH_REDIRECT_SCHEMES` allows others, such as `claude`.

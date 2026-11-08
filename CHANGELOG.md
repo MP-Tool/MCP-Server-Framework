@@ -147,6 +147,9 @@ Nothing to change in your code, but you may notice these. The details are in the
   checks credentials at another service passes it on (`Forwarded`/`X-Forwarded-For`), so that service's limits apply to
   each caller instead of to this server, which would otherwise let a few wrong guesses from anyone lock out everyone.
   Hooks that ignore the argument keep working.
+- **Tools learn who called them**: `ToolContext.caller` (`CallerInfo`), for every request a tool makes to another service
+  on the caller's behalf — the same address, determined the same way. Over stdio it has no address. `currentCaller()`
+  returns it from anywhere in the handling of a request, for code that is not handed a context.
 - **`TooManyAttemptsError`**: a hook throws it when the service that checks credentials refuses further attempts for
   now. The client gets `429` with `Retry-After` (`too_many_requests` at the token endpoint, also on refresh, where the
   refresh token stays usable; a message on the login page) instead of a server error.

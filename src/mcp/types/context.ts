@@ -17,6 +17,7 @@
 import type { CallToolResult, ServerNotification } from "@modelcontextprotocol/sdk/types.js";
 import type { RequestTaskStore, RequestOptions } from "@modelcontextprotocol/sdk/shared/protocol.js";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
+import type { CallerInfo } from "../../utils/request-caller.js";
 import type {
   CreateMessageRequest,
   CreateMessageResult,
@@ -246,6 +247,17 @@ export interface ToolContext {
    * @see DD-019 for the design rationale behind these limitations
    */
   readonly stateless: boolean;
+
+  /**
+   * Who made this call: over HTTP the client's address as the server determined it — the
+   * connection's peer, or with `MCP_TRUST_PROXY` the client a trusted proxy names; no address
+   * over stdio.
+   *
+   * When the tool asks another service on the caller's behalf, name the caller there as a
+   * proxy does (`Forwarded: for=…`, RFC 7239, or `X-Forwarded-For`), so that service's
+   * per-client limits and records apply to the caller and not to this server.
+   */
+  readonly caller: CallerInfo;
 
   /**
    * Request LLM sampling from the client.

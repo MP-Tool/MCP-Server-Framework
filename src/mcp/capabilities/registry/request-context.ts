@@ -19,6 +19,7 @@ import { mcpLogger } from "../../../logger/mcp-logger.js";
 import type { LogNotificationHandler } from "../../../logger/core/index.js";
 import { withExtendedContext } from "../../../logger/core/context.js";
 import { authUsername } from "../../../utils/auth-identity.js";
+import { currentCaller } from "../../../utils/request-caller.js";
 import type { ScrubbingBindOptions } from "./base-registry.js";
 
 /** The SDK's `extra` argument of a request callback. */
@@ -73,6 +74,7 @@ export function buildRequestContext(
     requestId,
     sessionId,
     stateless,
+    caller: currentCaller(),
     sendNotification,
     recordAuditDetail,
     // authInfo.extra is populated by the onAuthenticated hook in auth-middleware.ts.

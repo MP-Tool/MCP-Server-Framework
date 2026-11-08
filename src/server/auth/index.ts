@@ -31,7 +31,7 @@ export { requireAuth, requireScope, requireScopes, hasScope, hasAllScopes, hasAn
 export { createOAuthProvider, LoginDeniedError } from "./oauth/index.js";
 
 // Who is asking, for hooks that check credentials at another service
-export { TooManyAttemptsError } from "./caller.js";
+export { TooManyAttemptsError, currentCaller } from "./caller.js";
 export type { CallerInfo } from "./caller.js";
 export type {
   OAuthProviderConfig,

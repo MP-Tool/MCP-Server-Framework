@@ -75,7 +75,7 @@ export { isHttpTransport } from "./server/index.js";
 export { isStaticResource, isResourceTemplate } from "./mcp/types/index.js";
 
 // Auth provider factory
-export { createOAuthProvider, LoginDeniedError, TooManyAttemptsError } from "./server/auth/index.js";
+export { createOAuthProvider, LoginDeniedError, TooManyAttemptsError, currentCaller } from "./server/auth/index.js";
 // Client keys (private_key_jwt) and DPoP for resource servers with their own token verifier
 export {
   parsePublicKeys,

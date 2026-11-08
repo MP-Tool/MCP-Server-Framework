@@ -12,28 +12,21 @@
  * {@link TooManyAttemptsError}; the client then gets 429 — with `Retry-After` when the wait is
  * known — rather than a server error.
  *
+ * Tools learn their caller as well ({@link callerScope}), for what they ask other services on
+ * the caller's behalf.
+ *
  * @module server/auth/caller
  */
 
-import { AsyncLocalStorage } from "node:async_hooks";
 import { isIPv4 } from "node:net";
 import type { NextFunction, Request, Response } from "express";
+import { currentCaller, runAsCaller, type CallerInfo } from "../../utils/request-caller.js";
+
+export { currentCaller, type CallerInfo };
 
 // ============================================================================
 // The Caller
 // ============================================================================
-
-/** The client a sign-in hook is asked about. */
-export interface CallerInfo {
-  /**
-   * The client's address as this server determined it: the peer of the connection, or — with
-   * `MCP_TRUST_PROXY` — the client a trusted proxy names. A forwarding header a client sets
-   * itself never counts; without trusted proxies such requests are refused before any hook
-   * runs. IPv4 clients are named in dotted form, also when they reach an IPv6 socket.
-   * `undefined` only when the connection is already gone.
-   */
-  readonly remoteAddress: string | undefined;
-}
 
 /** The prefix a dual-stack socket puts before an IPv4 client's address (`::ffff:192.0.2.1`). */
 const IPV4_MAPPED_PREFIX = "::ffff:";
@@ -94,49 +87,42 @@ export function tryAgainText(error: TooManyAttemptsError): string {
 }
 
 // ============================================================================
-// Token Endpoint
+// The Request Being Handled
 // ============================================================================
 
-/** What the token request being handled carries past the SDK's handler, which passes on no request. */
-interface TokenRequestScope {
-  readonly caller: CallerInfo;
-  retryAfterSeconds?: number | undefined;
-}
-
-const tokenRequest = new AsyncLocalStorage<TokenRequestScope>();
+/** Seconds to wait, noted for the token request whose caller this is (see {@link noteTooManyAttempts}). */
+const retryAfterOf = new WeakMap<CallerInfo, number | undefined>();
 
 /**
- * The caller of the token request being handled. The SDK's token handler passes neither the
- * request nor its address on to the provider, so it travels with the request's asynchronous
- * context ({@link tokenRequestScope}).
+ * Mount in front of every route (after the trust-proxy setting): makes the caller of the
+ * request known to whatever runs on its behalf — a tool handler (`ToolContext.caller`), or a
+ * provider method the SDK calls without the request ({@link currentCaller}).
  */
-export function currentCaller(): CallerInfo {
-  return tokenRequest.getStore()?.caller ?? { remoteAddress: undefined };
+export function callerScope(req: Request, _res: Response, next: NextFunction): void {
+  runAsCaller(callerOf(req), next);
 }
 
 /**
  * Reports, from inside the token request being handled, that a hook was refused for now: the
- * answer becomes 429 with `Retry-After` (see {@link tokenRequestScope}).
+ * answer becomes 429 with `Retry-After` (see {@link answerTooManyRequestsWith429}).
  */
 export function noteTooManyAttempts(error: TooManyAttemptsError): void {
-  const scope = tokenRequest.getStore();
-  if (scope) scope.retryAfterSeconds = error.retryAfterSeconds;
+  retryAfterOf.set(currentCaller(), error.retryAfterSeconds);
 }
 
 /**
- * Mount on the token endpoint in front of every handler there. It makes the caller known to
- * whatever the SDK's handler calls, and turns its `too_many_requests` answer — which the SDK
- * sends with 400, like every OAuth error — into 429 with `Retry-After`.
+ * Mount on the token endpoint: turns the SDK handler's `too_many_requests` answer — sent with
+ * 400, like every OAuth error — into 429, with `Retry-After` when the wait is known.
  */
-export function tokenRequestScope(req: Request, res: Response, next: NextFunction): void {
-  const scope: TokenRequestScope = { caller: callerOf(req) };
+export function answerTooManyRequestsWith429(_req: Request, res: Response, next: NextFunction): void {
   const sendJson = res.json.bind(res);
   res.json = (payload?: unknown): Response => {
     if ((payload as { error?: unknown } | undefined)?.error === "too_many_requests") {
       res.status(429);
-      if (scope.retryAfterSeconds !== undefined) res.setHeader("Retry-After", String(scope.retryAfterSeconds));
+      const wait = retryAfterOf.get(currentCaller());
+      if (wait !== undefined) res.setHeader("Retry-After", String(wait));
     }
     return sendJson(payload);
   };
-  tokenRequest.run(scope, next);
+  next();
 }
