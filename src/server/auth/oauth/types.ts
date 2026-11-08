@@ -17,6 +17,7 @@ import type { ClientCredentialsConfig } from "./client-credentials.js";
 import type { ClientMetadataOptions } from "./client-metadata.js";
 import type { IdTokenVerifier, TokenEndpointAuthMethod } from "./oidc-client.js";
 import type { RevalidatePrincipal } from "./token-store.js";
+import type { CallerInfo } from "../caller.js";
 
 /** Built-in provider type token. `oauth2` is the explicit-endpoint escape hatch. */
 export type OAuthProviderType = "github" | "google" | "oidc" | "oauth2";
@@ -99,9 +100,14 @@ export interface UpstreamLoginConfig {
    * Resolve the principal for a completed provider sign-in. Return its {@link AuthInfo}
    * (`scopes` = the scopes it is entitled to; the optional `expiresAt` in epoch seconds caps
    * the session), or `null` to refuse. Throw {@link LoginDeniedError} to refuse with a
-   * message for the person; any other error is treated as a server error.
+   * message for the person, or {@link TooManyAttemptsError} when the service that decides
+   * refuses further attempts for now (the person is told when to try again); any other error
+   * is treated as a server error.
+   *
+   * `caller` is the browser's client — pass its address on to that service, so that it
+   * limits each caller rather than this server.
    */
-  readonly resolve: (login: UpstreamLogin) => Promise<AuthInfo | null>;
+  readonly resolve: (login: UpstreamLogin, caller: CallerInfo) => Promise<AuthInfo | null>;
   /**
    * Re-validates the session's principal whenever its refresh token is used. Resolve the
    * current {@link AuthInfo}, or `null` once the principal is no longer valid — the session
@@ -133,12 +139,17 @@ export interface LocalLoginConfig {
   readonly secretLabel?: string | undefined;
   /**
    * Verify credentials. Resolve {@link AuthInfo} for the authenticated user, or `null` to
-   * reject (invalid credentials). Throwing is treated as a server error.
+   * reject (invalid credentials). Throw {@link TooManyAttemptsError} when the service that
+   * checks them refuses further attempts for now — the page then says when to try again;
+   * anything else thrown is treated as a server error.
+   *
+   * `caller` is who submitted the form — pass its address on to that service, so that it
+   * limits each caller rather than this server.
    *
    * `AuthInfo.scopes` are the scopes the user is entitled to; the optional
    * `AuthInfo.expiresAt` (epoch seconds) caps the lifetime of the resulting session.
    */
-  readonly verify: (username: string, password: string) => Promise<AuthInfo | null>;
+  readonly verify: (username: string, password: string, caller: CallerInfo) => Promise<AuthInfo | null>;
   /**
    * Re-validates the session's principal whenever its refresh token is used. Resolve the
    * current {@link AuthInfo}, or `null` once the user or credential is no longer valid —

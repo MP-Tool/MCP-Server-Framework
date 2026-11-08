@@ -52,6 +52,7 @@ import {
   InvalidRequestError,
   InvalidTargetError,
   InvalidTokenError,
+  TooManyRequestsError,
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import { defaultLoginPage } from "../login.js";
 import type { LoginPageRenderer, SelectableProvider } from "../login.js";
@@ -70,6 +71,7 @@ import { loginTransactionKey, type AuthorizationRequest, type LoginTransaction }
 import { createTokenStore } from "./token-store.js";
 import type { OAuthProviderCoreOptions, OAuthProviderResult, ResolvedProvider } from "./types.js";
 import { createUpstreamLogin } from "./upstream-login.js";
+import { currentCaller, noteTooManyAttempts, TooManyAttemptsError } from "../caller.js";
 
 // The types of the authorization server live in `./types.ts`; they are re-exported here so
 // that the engine stays the one place the rest of `oauth/` imports them from.
@@ -357,7 +359,24 @@ export function createOAuthProviderCore(
       if (!tokenStore.ownsRefreshToken(refreshToken)) {
         throw new InvalidGrantError("Refresh token is invalid or has expired");
       }
-      return tokenStore.rotate(refreshToken, client.client_id, scopes, resource, currentDpopKey());
+      try {
+        return await tokenStore.rotate(
+          refreshToken,
+          client.client_id,
+          scopes,
+          resource,
+          currentDpopKey(),
+          currentCaller(),
+        );
+      } catch (error) {
+        // The service that re-checks the principal refuses for now: the client is told to come
+        // back later (429, see tokenRequestScope); the refresh token stays usable.
+        if (error instanceof TooManyAttemptsError) {
+          noteTooManyAttempts(error);
+          throw new TooManyRequestsError("Too many sign-in attempts — try again later");
+        }
+        throw error;
+      }
     },
 
     // ── Revoke Token ────────────────────────────────────────────────────────────

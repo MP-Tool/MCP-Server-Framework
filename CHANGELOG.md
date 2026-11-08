@@ -141,6 +141,15 @@ Nothing to change in your code, but you may notice these. The details are in the
   provider
   from the environment (`MCP_AUTH_OIDC_*`, `MCP_AUTH_SERVICE_CLIENT_*`) or `[auth]`.
 - `caseInsensitiveEnum` for a consumer's own settings with fixed options.
+- **Sign-in hooks learn who is asking**: `localLogin.verify`, `clientCredentials.authenticate` (`request.caller`), a
+  request authenticator's `authenticate`, `upstreamLogin.resolve` and `RevalidatePrincipal` receive a `CallerInfo` with
+  the client's address — the connection's peer, or with `MCP_TRUST_PROXY` the client a trusted proxy names. A hook that
+  checks credentials at another service passes it on (`Forwarded`/`X-Forwarded-For`), so that service's limits apply to
+  each caller instead of to this server, which would otherwise let a few wrong guesses from anyone lock out everyone.
+  Hooks that ignore the argument keep working.
+- **`TooManyAttemptsError`**: a hook throws it when the service that checks credentials refuses further attempts for
+  now. The client gets `429` with `Retry-After` (`too_many_requests` at the token endpoint, also on refresh, where the
+  refresh token stays usable; a message on the login page) instead of a server error.
 
 ### Security
 

@@ -24,6 +24,7 @@ import {
 import type { RevalidatePrincipal } from "./token-store.js";
 import type { LocalLoginConfig } from "./types.js";
 import { errorMessage } from "../../../utils/error-helpers.js";
+import { callerOf, setRetryAfter, TooManyAttemptsError, tryAgainText } from "../caller.js";
 
 const logger = baseLogger.child({ component: "oauth-core" });
 
@@ -144,8 +145,15 @@ export function createLocalLoginHandler(options: {
 
     let authInfo: AuthInfo | null;
     try {
-      authInfo = await method.verify(username, password);
+      authInfo = await method.verify(username, password, callerOf(req));
     } catch (err) {
+      if (err instanceof TooManyAttemptsError) {
+        logger.warn("Local login refused for now by the service that checks it (method=%s)", method.id);
+        auditLoginRejected({ method: method.id, client: txn.clientId, reason: "too_many_attempts" });
+        setRetryAfter(res, err);
+        reRender(429, tryAgainText(err));
+        return;
+      }
       logger.error("Local login verification error: %s", errorMessage(err));
       auditLoginRejected({ method: method.id, client: txn.clientId, reason: "error" }, "failure");
       reRender(500, "Login is temporarily unavailable. Please try again.");

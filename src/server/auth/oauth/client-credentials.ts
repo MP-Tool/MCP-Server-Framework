@@ -48,6 +48,7 @@ import {
 import type { PublicJwk } from "./client-keys.js";
 import { currentDpopKey } from "./dpop.js";
 import type { TokenStore } from "./token-store.js";
+import { callerOf, type CallerInfo } from "../caller.js";
 
 const logger = baseLogger.child({ component: "oauth-client-credentials" });
 
@@ -109,6 +110,11 @@ export interface ClientCredentialsRequest {
    * returned is not used, and nothing is issued.
    */
   readonly purpose: "token" | "revocation";
+  /**
+   * Who is asking. When the consumer verifies `clientSecret` at another service, it passes
+   * `caller.remoteAddress` on, so that service limits each caller rather than this server.
+   */
+  readonly caller: CallerInfo;
 }
 
 /** Configuration of the `client_credentials` grant. */
@@ -119,7 +125,9 @@ export interface ClientCredentialsConfig {
    * Resolves the principal a machine client acts as.
    *
    * Return {@link AuthInfo} describing the principal (`scopes` = the scopes it is entitled
-   * to), or `null` to reject the client. Throwing is treated as a server error.
+   * to), or `null` to reject the client. Throw {@link TooManyAttemptsError} when the service
+   * that checks the client refuses further attempts for now (429 `too_many_requests`); anything
+   * else thrown is treated as a server error.
    */
   readonly authenticate: (request: ClientCredentialsRequest) => Promise<AuthInfo | null>;
 }
@@ -325,6 +333,7 @@ export function createClientCredentialsHandler(deps: ClientCredentialsHandlerDep
         scopes,
         ...(resource !== undefined && { resource }),
         purpose: "token",
+        caller: callerOf(req),
       });
       if (!principal) throw new InvalidClientError("Invalid client credentials");
 
@@ -411,6 +420,7 @@ export function createClientCredentialsRevocationHandler(deps: ClientCredentials
           clientSecret: client.presented?.primary.clientSecret,
           scopes: [],
           purpose: "revocation",
+          caller: callerOf(req),
         });
         if (!known) throw new InvalidClientError("Invalid client credentials");
       }

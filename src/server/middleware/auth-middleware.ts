@@ -30,6 +30,7 @@ import { InsufficientScopeError, InvalidTokenError, OAuthError } from "@modelcon
 import type { AuthContext } from "../auth/auth-context.js";
 import type { AuthInfo, AuthenticatedExtra, AuthProvider, RequestAuthenticator } from "../auth/types.js";
 import { authorizationHeader } from "../auth/oauth/client-auth.js";
+import { callerOf, setRetryAfter, TooManyAttemptsError, tryAgainText } from "../auth/caller.js";
 import {
   boundKeyOf,
   InvalidDpopProofError,
@@ -475,8 +476,14 @@ function withRequestAuthenticators(
     void (async () => {
       let authInfo: AuthInfo | null;
       try {
-        authInfo = await authenticator.authenticate(req.headers);
+        authInfo = await authenticator.authenticate(req.headers, callerOf(req));
       } catch (err) {
+        if (err instanceof TooManyAttemptsError) {
+          logAuthRejection(req, HttpStatus.TOO_MANY_REQUESTS);
+          setRetryAfter(res, err);
+          sendJsonRpcError(res, HttpStatus.TOO_MANY_REQUESTS, JsonRpcErrorCode.SERVER_ERROR, tryAgainText(err));
+          return;
+        }
         logger.error(LogMessages.AUTHENTICATOR_ERROR, authenticator.name, errorMessage(err));
         sendJsonRpcError(
           res,

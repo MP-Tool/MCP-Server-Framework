@@ -37,6 +37,7 @@ import { BoundedMap } from "../../../utils/bounded-map.js";
 import { LoginDeniedError } from "./types.js";
 import type { ProviderConnection, ResolvedProvider, UpstreamLogin, UpstreamLoginConfig } from "./types.js";
 import { errorMessage } from "../../../utils/error-helpers.js";
+import { callerOf, setRetryAfter, TooManyAttemptsError, tryAgainText } from "../caller.js";
 
 const LogMessages = {
   UPSTREAM_START: "Sign-in via %s started for client %s",
@@ -384,10 +385,15 @@ export function createUpstreamLogin(deps: UpstreamLoginDeps): UpstreamLoginHandl
 
     let authInfo: AuthInfo | null;
     try {
-      authInfo = upstreamLogin ? await upstreamLogin.resolve(login) : defaultPrincipal(prov, login);
+      authInfo = upstreamLogin ? await upstreamLogin.resolve(login, callerOf(req)) : defaultPrincipal(prov, login);
     } catch (error) {
       if (error instanceof LoginDeniedError) {
         reject(403, error.message, "denied");
+        return;
+      }
+      if (error instanceof TooManyAttemptsError) {
+        setRetryAfter(res, error);
+        reject(429, tryAgainText(error), "too_many_attempts");
         return;
       }
       logger.error("Resolving the principal of a %s sign-in failed: %s", prov.name, errorMessage(error));

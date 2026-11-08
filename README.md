@@ -568,6 +568,14 @@ nor passed on. By default the provider's subject is the principal and `grantedSc
 Clients can identify themselves by URL (Client ID Metadata Documents) and bind tokens to a key (DPoP),
 once the server switches these on (`clientMetadata`, `dpop`).
 
+**Who is asking.** Every hook that checks a credential — `localLogin.verify`, `clientCredentials.authenticate`,
+a request authenticator's `authenticate`, `upstreamLogin.resolve` and `revalidate` — is told the caller
+(`CallerInfo.remoteAddress`): the connection's peer, or with `MCP_TRUST_PROXY` the client a trusted proxy
+names. When the hook checks the credential at another service, pass it on as a proxy would
+(`Forwarded: for=…`, RFC 7239, or `X-Forwarded-For`), so that service limits each caller and not this
+server. When that service refuses further attempts for now, throw `TooManyAttemptsError(retryAfterSeconds)`:
+the client gets `429` with `Retry-After` instead of a server error.
+
 Redirect URIs are limited to `https`, loopback `http`, and private-use schemes with a dot (RFC 8252);
 `MCP_AUTH_REDIRECT_SCHEMES` allows others, such as `claude`.
 

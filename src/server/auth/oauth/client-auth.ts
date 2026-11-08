@@ -16,7 +16,9 @@ import {
   OAuthError,
   ServerError,
   TemporarilyUnavailableError,
+  TooManyRequestsError,
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
+import { setRetryAfter, TooManyAttemptsError } from "../caller.js";
 import { logAuditEvent } from "../../../logger/audit/index.js";
 import type { Logger } from "../../../logger/index.js";
 import { errorMessage } from "../../../utils/error-helpers.js";
@@ -54,7 +56,14 @@ export function sendClientAuthError(res: Response, error: OAuthError): void {
     res.status(401).json(error.toResponseObject());
     return;
   }
-  const status = error instanceof ServerError ? 500 : error instanceof TemporarilyUnavailableError ? 503 : 400;
+  const status =
+    error instanceof ServerError
+      ? 500
+      : error instanceof TemporarilyUnavailableError
+        ? 503
+        : error instanceof TooManyRequestsError
+          ? 429
+          : 400;
   res.status(status).json(error.toResponseObject());
 }
 
@@ -156,9 +165,15 @@ export function refuseClient(
   client: string | undefined,
   logger: Logger,
 ): void {
-  const oauthError =
-    error instanceof OAuthError ? error : new ServerError("The authorization server encountered an error");
-  if (!(error instanceof OAuthError)) {
+  // The service that checks the client refuses further attempts for now: 429, not a server error.
+  const throttled = error instanceof TooManyAttemptsError;
+  if (throttled) setRetryAfter(res, error);
+  const oauthError = throttled
+    ? new TooManyRequestsError("Too many sign-in attempts — try again later")
+    : error instanceof OAuthError
+      ? error
+      : new ServerError("The authorization server encountered an error");
+  if (!throttled && !(error instanceof OAuthError)) {
     logger.error("%s failed: %s", action, errorMessage(error));
   }
   logAuditEvent({

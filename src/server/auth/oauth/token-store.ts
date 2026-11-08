@@ -36,6 +36,7 @@ import {
   InvalidTokenError,
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import type { SenderConstrainedAuthInfo } from "./dpop.js";
+import type { CallerInfo } from "../caller.js";
 import { randomUrlSafe, sha256Base64Url } from "./oidc-client.js";
 import { BoundedMap } from "../../../utils/bounded-map.js";
 
@@ -59,8 +60,14 @@ const TOKEN_BYTES = 32;
 // Types
 // ============================================================================
 
-/** Re-validates a grant's principal. Resolve `null` when it is no longer valid. */
-export type RevalidatePrincipal = (authInfo: AuthInfo) => Promise<AuthInfo | null>;
+/**
+ * Re-validates a grant's principal when its refresh token is used. Resolve `null` when it is
+ * no longer valid. `caller` is the client presenting the refresh token — pass its address on
+ * to the service that checks the principal, as for a sign-in. Throw
+ * {@link TooManyAttemptsError} when that service refuses for now: the client gets 429 and the
+ * refresh token stays usable.
+ */
+export type RevalidatePrincipal = (authInfo: AuthInfo, caller: CallerInfo) => Promise<AuthInfo | null>;
 
 /** Input for {@link TokenStore.createGrant}. */
 export interface GrantInput {
@@ -121,6 +128,7 @@ export interface TokenStore {
    * Rotates a refresh token and issues new tokens.
    * @param dpopKey - Thumbprint of the key the client proved with this request, if any; the
    *   new access token is bound to it
+   * @param caller - The client presenting the token, for the principal's re-validation
    * @throws {InvalidGrantError} when the token is invalid, expired, replayed, bound to a
    *   different client or key, or its principal no longer validates
    * @throws {InvalidTargetError} when `resource` is not the resource the grant was issued for
@@ -131,6 +139,7 @@ export interface TokenStore {
     requestedScopes?: readonly string[],
     resource?: URL,
     dpopKey?: string,
+    caller?: CallerInfo,
   ): Promise<OAuthTokens>;
   /**
    * Revokes the grant an access or refresh token belongs to.
@@ -320,6 +329,7 @@ export function createTokenStore(options: TokenStoreOptions): TokenStore {
       requestedScopes?: readonly string[],
       resource?: URL,
       dpopKey?: string,
+      caller: CallerInfo = { remoteAddress: undefined },
     ): Promise<OAuthTokens> {
       const key = sha256Base64Url(refreshToken);
       const live = refreshTokens.get(key);
@@ -364,7 +374,7 @@ export function createTokenStore(options: TokenStoreOptions): TokenStore {
         // A failing check (e.g. the downstream service is unreachable) says nothing about the
         // principal: the error propagates and the token stays exchangeable, so the client can
         // simply retry.
-        const fresh = await grant.revalidate(grant.authInfo);
+        const fresh = await grant.revalidate(grant.authInfo, caller);
         if (!fresh) {
           grants.delete(grant.id);
           throw new InvalidGrantError("The authenticated principal is no longer valid");

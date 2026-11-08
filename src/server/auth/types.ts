@@ -17,6 +17,7 @@ import type { OAuthServerProvider } from "@modelcontextprotocol/sdk/server/auth/
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import type { RequestHandler } from "express";
 import type { DpopVerifier } from "./oauth/dpop.js";
+import type { CallerInfo } from "./caller.js";
 
 // Re-export SDK types for consumer convenience
 export type { OAuthServerProvider, AuthInfo };
@@ -112,8 +113,8 @@ export function isFullOAuthProvider(provider: AuthProvider): provider is OAuthSe
  * const apiKeyHeader: RequestAuthenticator = {
  *   name: 'api-key',
  *   credential: (headers) => (typeof headers['x-api-key'] === 'string' ? headers['x-api-key'] : undefined),
- *   authenticate: async (headers) => {
- *     const user = await lookupApiKey(headers['x-api-key'] as string);
+ *   authenticate: async (headers, caller) => {
+ *     const user = await lookupApiKey(headers['x-api-key'] as string, caller.remoteAddress);
  *     return user ? { token: '', clientId: user.id, scopes: user.scopes } : null;
  *   },
  * };
@@ -132,11 +133,16 @@ export interface RequestAuthenticator {
   /**
    * Verify the credential of a request that has one ({@link credential}).
    *
+   * @param headers - The request's headers
+   * @param caller - Who is asking: pass `caller.remoteAddress` on to the service that checks
+   *   the credential, so that it limits each caller rather than this server
    * @returns {@link AuthInfo} when the credential is valid, `null` when it is not (the
    *   request is rejected with 401 and counts toward the lockout of the client's address).
-   *   Throwing is treated as a server error and counts toward nothing.
+   *   Throw {@link TooManyAttemptsError} when that service refuses further attempts for now
+   *   (the client gets 429); anything else thrown is a server error. Neither counts toward
+   *   the lockout.
    */
-  authenticate(headers: IncomingHttpHeaders): Promise<AuthInfo | null>;
+  authenticate(headers: IncomingHttpHeaders, caller: CallerInfo): Promise<AuthInfo | null>;
 }
 
 // ============================================================================

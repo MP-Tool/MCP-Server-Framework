@@ -43,6 +43,7 @@ import { logAuditEvent } from "../../logger/audit/index.js";
 import { stripTrailingSlashes } from "../../utils/string-helpers.js";
 import type { ClientAssertionSupport, DpopSupport } from "../auth/types.js";
 import { authorizationHeader, BASIC_CHALLENGE, noStore, parseBasicAuth } from "../auth/oauth/client-auth.js";
+import { tokenRequestScope } from "../auth/caller.js";
 import { INSECURE_ISSUER_ENV, insecureHttpAllowed } from "../auth/oauth/http.js";
 
 // ============================================================================
@@ -326,6 +327,8 @@ export function createOAuthRouter(options: OAuthRouterOptions): RequestHandler {
   // Answered from here on already, so they need what the SDK only adds around its own handler:
   // a browser client could not read a refusal otherwise, nor the nonce it comes with.
   router.use(tokenPath, cors());
+  // First at /token: whatever answers there learns who is asking (see tokenRequestScope).
+  router.post(tokenPath, tokenRequestScope);
   if (options.dpop?.tokenHandler) router.post(tokenPath, options.dpop.tokenHandler);
   if (options.clientAssertion) router.post(tokenPath, formBody, options.clientAssertion.handler);
   if (clientCredentialsHandler) router.post(tokenPath, formBody, clientCredentialsHandler);
