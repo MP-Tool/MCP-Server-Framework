@@ -455,6 +455,7 @@ Nothing to change in your code, but you may notice these. The details are in the
   dependencies exactly, so any range lets a second copy back in, and its types then no longer fit.
 - `@types/express` is a regular dependency: the public `.d.ts` files import `express`, so a consumer without it and with
   `skipLibCheck: false` got `TS7016` errors.
+- Dev: `fast-check` 4.11.0, for property-based tests of the secret scrubber.
 
 ## [1.2.0] - feat: fail-closed secret scrubbing, unified auth factories, anonymous scope gating, server branding
 
