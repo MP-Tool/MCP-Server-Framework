@@ -244,6 +244,12 @@ Nothing to change in your code, but you may notice these. The details are in the
 - **`oauth_code` is masked like every other listed key**: its segments, `oauth` and `code`, mean nothing alone, so the
   segment check never matched it and the value stayed readable in objects, logs and tool results. A listed key made of
   several segments now counts wherever those segments follow each other (`github_oauth_code`, `OAUTH-CODE`).
+- **Private keys are masked wherever they appear**: a PEM, OpenSSH or PGP private key in a compose file, a log or a
+  multi-line config value passed through unless it sat under a sensitive key, and a key written as a quoted multi-line
+  value kept every line after the first. The body of each block is now masked and its BEGIN and END lines are kept; a
+  block cut off before its END line, as in truncated output, is masked to the end. Certificates and public keys stay
+  readable. The shape-based passes (JWT, Bearer, Basic, AWS, URL credentials) moved to `utils/scrubbing/value-shapes.ts`
+  with them.
 
 ### Fixed
 

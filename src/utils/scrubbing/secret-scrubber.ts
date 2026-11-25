@@ -20,26 +20,10 @@ import {
   isNumericMetadataKey,
 } from "../sensitive-keys.js";
 import { scrubTomlContent } from "./scrub-toml.js";
+import { REDACTED_VALUE, maskValueShapes } from "./value-shapes.js";
 
 /** Mask applied to redacted values (distinct from the errors module's bracket-style `[REDACTED]`). */
-export const REDACTED_VALUE = "**********";
-
-/** Prefix identifying a JWT's base64url-encoded header segment. */
-const JWT_PREFIX = "eyJ";
-
-/**
- * Pre-compiled regex patterns for secret scrubbing.
- * Performance optimization: compile once at module load instead of on every log call.
- */
-
-/** Regex to match JWTs (eyJ...) - three base64 segments separated by dots */
-const JWT_REGEX = new RegExp(`\\b${JWT_PREFIX}[a-zA-Z0-9-_]+\\.[a-zA-Z0-9-_]+\\.[a-zA-Z0-9-_]+`, "g");
-
-/** Regex to match Bearer tokens */
-const BEARER_REGEX = /\bBearer\s+[a-zA-Z0-9._~+\-/=]+/gi;
-
-/** Regex to match Basic Auth credentials (Authorization: Basic <base64>) */
-const BASIC_AUTH_REGEX = /\bBasic\s+[A-Za-z0-9+/=]{8,}/gi;
+export { REDACTED_VALUE };
 
 /**
  * Key-driven text patterns, compiled per key set.
@@ -114,61 +98,6 @@ function expandKey(text: string, start: number, length: number): string {
   while (to < text.length && KEY_CHAR.test(text[to] as string)) to++;
   return text.slice(from, to).toLowerCase();
 }
-
-/**
- * Mask URL credentials: `scheme://user:pass@host` (the user may be empty, and the password may
- * contain `@`, so it runs to the last `@` of the token), IPv6 `scheme://[::1]:pass@host`, and
- * `scheme://token@host`. A token ends at whitespace or a quote.
- *
- * A scan rather than a regex: a pattern that looks ahead for `@` restarts at every `://`, which
- * takes minutes on hostile input such as `://a:` repeated, and this runs on every log line.
- * Each token's end and last `@` are computed once, so the scan is linear.
- */
-function scrubUrlCredentials(text: string): string {
-  let out = "";
-  let copied = 0;
-  let searchFrom = 0;
-  let tokenEnd = -1;
-  let lastAt = -1;
-
-  for (;;) {
-    const scheme = text.indexOf("://", searchFrom);
-    if (scheme === -1) return copied === 0 ? text : out + text.slice(copied);
-    const start = scheme + 3;
-
-    if (start >= tokenEnd) {
-      tokenEnd = start;
-      while (tokenEnd < text.length && !/[\s"']/.test(text[tokenEnd] as string)) tokenEnd++;
-      lastAt = text.lastIndexOf("@", tokenEnd - 1);
-    }
-    // No credentials anywhere in the rest of this token, nested URLs included.
-    if (lastAt < start) {
-      searchFrom = tokenEnd;
-      continue;
-    }
-
-    // Where the user part ends: `[...]` is an IPv6 host, otherwise the first `:`, `/` or `@`.
-    let cursor = start;
-    if (text[cursor] === "[") cursor = text.indexOf("]", cursor) + 1 || tokenEnd;
-    while (cursor < tokenEnd && !":/@".includes(text[cursor] as string)) cursor++;
-
-    if (text[cursor] === "@") {
-      out += `${text.slice(copied, start)}${REDACTED_VALUE}`;
-      copied = cursor;
-      searchFrom = cursor;
-    } else if (text[cursor] === ":") {
-      out += `${text.slice(copied, cursor + 1)}${REDACTED_VALUE}`;
-      copied = lastAt;
-      searchFrom = lastAt;
-    } else {
-      // A path before any credential: only a URL nested further on can still have one.
-      searchFrom = cursor;
-    }
-  }
-}
-
-/** Regex to match AWS access key IDs (AKIA followed by 16 uppercase alphanumeric characters) */
-const AWS_KEY_REGEX = /AKIA[0-9A-Z]{16}/g;
 
 /**
  * Regex to match a JSON string pair `"key": "value"`. The compiled KV_REGEX above
@@ -359,23 +288,8 @@ export class SecretScrubber {
    * @returns The scrubbed text
    */
   public scrub(text: string): string {
-    let scrubbed = text;
-
-    // 1. Known Secret Formats (High Confidence) - JWT
-    scrubbed = scrubbed.replace(JWT_REGEX, REDACTED_VALUE);
-
-    // 2. Common Auth Headers - Bearer token
-    // Run before generic KV scrubber to ensure "Bearer <token>" is handled as a unit
-    scrubbed = scrubbed.replace(BEARER_REGEX, `Bearer ${REDACTED_VALUE}`);
-
-    // 3. Basic Auth - "Basic <base64>"
-    scrubbed = scrubbed.replace(BASIC_AUTH_REGEX, `Basic ${REDACTED_VALUE}`);
-
-    // 4. AWS access key IDs - "AKIA..."
-    scrubbed = scrubbed.replace(AWS_KEY_REGEX, REDACTED_VALUE);
-
-    // 5. Connection strings - "scheme://user:pass@host"
-    scrubbed = scrubUrlCredentials(scrubbed);
+    // 1–5. Secrets recognised by their shape: private keys, JWTs, auth headers, AWS keys, URL credentials
+    let scrubbed = maskValueShapes(text, () => undefined);
 
     // 6. Sensitive URL query parameters - "?password=xxx&api_key=yyy"
     scrubbed = scrubbed.replace(this.patterns.urlParamRegex, `$1${REDACTED_VALUE}`);
