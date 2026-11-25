@@ -487,8 +487,13 @@ createServer({
   the mask is quoted (`"**********"`), numbers become a quoted mask, booleans and null stay.
 - Domain rules are declared, not coded: `dropKeys` (remove a field entirely), `sensitivePaths`
   (mask innocuously-named keys in a secret context, e.g. `endpoint.params.url`), and
-  `maskWhenSibling` (flag-driven masking, e.g. `is_secret` → `value`). Values masked in
-  structured content are purged from the same result's rendered text automatically.
+  `maskWhenSibling` (flag-driven masking, e.g. `is_secret` → `value`).
+- **One result, one set of masks.** Whatever any part of a result masks — `structuredContent`, a
+  text block, an embedded resource, a link — is removed from every other part too, raw and
+  JSON-escaped up to three levels. A number goes only where it stands alone in rendered text or
+  matches a whole value in `structuredContent`, a date never: an equal one elsewhere is usually a
+  coincidence, and a mask in its place would break a document. Every scrub call is consistent
+  within itself the same way (`password=S … connected with S` masks both).
 - **Fail-closed**: if scrubbing itself fails, the result is withheld and replaced by a generic
   error — an unscrubbed result never leaves the server.
 - Tools whose purpose is returning a secret opt out via `defineTool({ scrubResult: false })`.

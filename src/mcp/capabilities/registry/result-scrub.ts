@@ -6,6 +6,11 @@
  * {@link scrubCallToolResult} before it returns to the SDK (and from there to
  * the client transcript and the model provider).
  *
+ * A result is scrubbed as one unit, in two phases: every part is scrubbed and
+ * reports what it masked, then every part is purged of what any part masked.
+ * So a secret the text scrub found leaves `structuredContent` as well, and one
+ * a rule masked in `structuredContent` leaves the text rendered from it.
+ *
  * Fail-closed by design: if scrubbing itself fails, the result is withheld and
  * replaced by a generic error — an unscrubbed result never leaves the server.
  *
@@ -28,8 +33,14 @@ import type { TaskStore } from "@modelcontextprotocol/sdk/experimental/tasks/int
 import type { CallToolResult, Result, Task } from "@modelcontextprotocol/sdk/types.js";
 import type { Logger } from "../../../logger/index.js";
 import { ScrubberError } from "../../../logger/core/index.js";
-import { SecretScrubber, REDACTED_VALUE, LiteralSet } from "../../../utils/scrubbing/index.js";
-import type { SecretScrubberConfig } from "../../../utils/scrubbing/index.js";
+import {
+  SecretScrubber,
+  REDACTED_VALUE,
+  LiteralSet,
+  createLiteralPurger,
+  formatOfMimeType,
+} from "../../../utils/scrubbing/index.js";
+import type { LiteralPurger, SecretScrubberConfig } from "../../../utils/scrubbing/index.js";
 
 /**
  * Consumer-facing configuration for tool-result scrubbing — the shared
@@ -37,59 +48,31 @@ import type { SecretScrubberConfig } from "../../../utils/scrubbing/index.js";
  */
 export type ScrubToolResultsConfig = SecretScrubberConfig;
 
-/**
- * Purge known secret literals from text — values the scrub of `structuredContent`
- * masked or dropped, by rule or by heuristic. Text content is RENDERED from the
- * same raw data before the boundary runs, so object rules (paths, sibling
- * flags, dropped fields) can only reach it via this literal replacement.
- * Longest-first so an overlapping shorter literal never splits a longer one.
- * Each literal is also matched in its JSON-escaped form — `JSON.stringify`
- * renderings escape newlines/quotes, so a multi-line value appears in text
- * as `line1\nline2`, not with real newlines.
- */
-function purgeLiterals(text: string, literals: readonly string[], redactedValue: string): string {
-  if (literals.length === 0) return text;
-  const forms = new Set<string>();
-  for (const literal of literals) {
-    forms.add(literal);
-    const jsonEscaped = JSON.stringify(literal).slice(1, -1);
-    if (jsonEscaped !== literal) forms.add(jsonEscaped);
-  }
-  let purged = text;
-  for (const form of [...forms].sort((a, b) => b.length - a.length)) {
-    if (purged.includes(form)) purged = purged.split(form).join(redactedValue);
-  }
-  return purged;
-}
+type ContentBlock = CallToolResult["content"][number];
 
 /**
- * Scrub a single content block. String-bearing fields are scrubbed (heuristics
- * + purge of collected literals); binary fields (`data`, `blob`) pass through
+ * Phase 1: scrub one content block and report what it masked. String-bearing fields are scrubbed
+ * (embedded resource text by its declared type); binary fields (`data`, `blob`) pass through
  * verbatim.
  */
-function scrubContentBlock(
-  block: CallToolResult["content"][number],
-  scrubber: SecretScrubber,
-  literals: readonly string[],
-): CallToolResult["content"][number] {
-  const scrubText = (text: string): string => purgeLiterals(scrubber.scrub(text), literals, REDACTED_VALUE);
+function scrubContentBlock(block: ContentBlock, scrubber: SecretScrubber, literals: LiteralSet): ContentBlock {
+  const scrub = (text: string): string => scrubber.scrub(text, literals);
   switch (block.type) {
     case "text":
-      return { ...block, text: scrubText(block.text) };
+      return { ...block, text: scrub(block.text) };
     case "resource": {
-      const resource =
-        "text" in block.resource && typeof block.resource.text === "string"
-          ? { ...block.resource, text: scrubText(block.resource.text) }
-          : block.resource; // blob variant — binary, pass through
-      return { ...block, resource };
+      const { resource } = block;
+      if (!("text" in resource) || typeof resource.text !== "string") return block; // blob variant — binary
+      const text = scrubber.scrubDeclared(resource.text, formatOfMimeType(resource.mimeType ?? ""), literals);
+      return { ...block, resource: { ...resource, text } };
     }
     case "resource_link":
       return {
         ...block,
-        uri: scrubText(block.uri),
-        name: scrubText(block.name),
-        ...(block.description !== undefined && { description: scrubText(block.description) }),
-        ...(block.title !== undefined && { title: scrubText(block.title) }),
+        uri: scrub(block.uri),
+        name: scrub(block.name),
+        ...(block.description !== undefined && { description: scrub(block.description) }),
+        ...(block.title !== undefined && { title: scrub(block.title) }),
       };
     case "image":
     case "audio":
@@ -98,7 +81,36 @@ function scrubContentBlock(
     default:
       // Unknown/future block types: scrub as an object rather than passing
       // verbatim — fail-closed, consistent with this module's contract.
-      return scrubber.scrubObject(block) as CallToolResult["content"][number];
+      return scrubber.scrubObject(block, literals) as ContentBlock;
+  }
+}
+
+/**
+ * Phase 2: remove every literal any part of the result masked from one block. Text rendered for
+ * the reader also loses masked numbers; an embedded resource may be a document, so it keeps its
+ * numbers. A link's `uri` keeps what phase 1 made of it: a coincidental match would break the link.
+ */
+function purgeContentBlock(block: ContentBlock, purger: LiteralPurger): ContentBlock {
+  switch (block.type) {
+    case "text":
+      return { ...block, text: purger.renderedText(block.text) };
+    case "resource": {
+      const { resource } = block;
+      if (!("text" in resource) || typeof resource.text !== "string") return block;
+      return { ...block, resource: { ...resource, text: purger.text(resource.text) } };
+    }
+    case "resource_link":
+      return {
+        ...block,
+        name: purger.renderedText(block.name),
+        ...(block.description !== undefined && { description: purger.renderedText(block.description) }),
+        ...(block.title !== undefined && { title: purger.renderedText(block.title) }),
+      };
+    case "image":
+    case "audio":
+      return block;
+    default:
+      return purger.value(block, REDACTED_VALUE) as ContentBlock;
   }
 }
 
@@ -117,20 +129,28 @@ export function scrubCallToolResult(
   toolName: string,
 ): CallToolResult {
   try {
-    // Structured content first: the object-level scrub collects the concrete
-    // values it masked/dropped, and the text blocks — rendered from the same
-    // raw data in the handler — are purged of exactly those literals below.
+    // Phase 1: scrub every part, collecting what each part masked or dropped.
     const literals = new LiteralSet();
     const structuredContent =
       result.structuredContent !== undefined
         ? (scrubber.scrubStructured(result.structuredContent, literals) as Record<string, unknown>)
         : undefined;
-    const purgeable = literals.all();
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- defensive at the SDK result boundary; content may be absent at runtime.
+    const content = (result.content ?? []).map((block) => scrubContentBlock(block, scrubber, literals));
+
+    // Phase 2: purge every part of what any part masked. The content of a dropped field is no
+    // secret by itself, so it leaves the rendered text only, never a field that keeps it.
+    const textPurger = createLiteralPurger(literals.all(), REDACTED_VALUE);
+    const valuePurger = createLiteralPurger(literals.masked(), REDACTED_VALUE);
     return {
       ...result,
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- defensive at the SDK result boundary; content may be absent at runtime.
-      content: (result.content ?? []).map((block) => scrubContentBlock(block, scrubber, purgeable)),
-      ...(structuredContent !== undefined && { structuredContent }),
+      content: textPurger === undefined ? content : content.map((block) => purgeContentBlock(block, textPurger)),
+      ...(structuredContent !== undefined && {
+        structuredContent:
+          valuePurger === undefined
+            ? structuredContent
+            : (valuePurger.value(structuredContent, 0) as Record<string, unknown>),
+      }),
     };
   } catch (error) {
     const scrubError = new ScrubberError(`Tool [${toolName}] result scrub failed`, {

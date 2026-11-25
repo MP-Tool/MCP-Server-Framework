@@ -96,16 +96,26 @@ function maskPrivateKeys(text: string, report: ReportLiteral): string {
 
 /** Narrow a block body to its content: skip whitespace on both ends, raw or escaped (`\n`, `\r`, `\t`). */
 function trimBody(text: string, from: number, to: number): [number, number] {
-  const isEscapedSpace = (at: number): boolean => text[at] === "\\" && "nrt".includes(text[at + 1] ?? "");
   for (;;) {
-    if (from < to && /\s/.test(text[from] ?? "")) from++;
-    else if (from + 1 < to && isEscapedSpace(from)) from += 2;
-    else break;
+    if (from < to && /\s/.test(text[from] ?? "")) {
+      from++;
+      continue;
+    }
+    // An escaped line break at any escaping depth: `\n`, `\\n`, `\\\\n` …
+    let letter = from;
+    while (letter < to && text[letter] === "\\") letter++;
+    if (letter === from || letter >= to || !"nrt".includes(text[letter] ?? "")) break;
+    from = letter + 1;
   }
   for (;;) {
-    if (to > from && /\s/.test(text[to - 1] ?? "")) to--;
-    else if (to - 2 >= from && isEscapedSpace(to - 2)) to -= 2;
-    else break;
+    if (to > from && /\s/.test(text[to - 1] ?? "")) {
+      to--;
+      continue;
+    }
+    let slashes = to - 1;
+    while (slashes - 1 >= from && text[slashes - 1] === "\\") slashes--;
+    if (slashes === to - 1 || !"nrt".includes(text[to - 1] ?? "")) break;
+    to = slashes;
   }
   return [from, to];
 }

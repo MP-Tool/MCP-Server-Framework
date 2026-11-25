@@ -23,7 +23,7 @@ import type { ParsedDocument } from "./documents.js";
 import { REDACTED_VALUE, maskValueShapes } from "./value-shapes.js";
 import { scanText } from "./text-scan.js";
 import type { DocumentFormat, NestedHint } from "./text-scan.js";
-import { MIN_COLLECT_LENGTH } from "./literal-purge.js";
+import { LiteralSet, MIN_COLLECT_LENGTH, createLiteralPurger } from "./literal-purge.js";
 import type { LiteralCollector, LiteralOrigin } from "./literal-purge.js";
 
 /** Mask applied to redacted values (distinct from the errors module's bracket-style `[REDACTED]`). */
@@ -121,6 +121,17 @@ interface ScrubTraversalState {
   readonly depth: number;
 }
 
+/** A collector that adds to `own` and, when one is given, to the caller's `other` as well. */
+function alsoInto(own: LiteralSet, other: LiteralCollector | undefined): LiteralCollector {
+  if (other === undefined) return own;
+  return {
+    add: (literal, origin) => {
+      own.add(literal, origin);
+      other.add(literal, origin);
+    },
+  };
+}
+
 /**
  * Whether two parsed documents hold the same data. Parsed JSON and TOML are trees, never graphs,
  * so a plain recursive comparison is linear in their size.
@@ -216,17 +227,22 @@ export class SecretScrubber {
    * @returns The scrubbed text
    */
   public scrub(text: string, collector?: LiteralCollector): string {
-    return this.scrubString(text, 0, collector, TOP_LEVEL);
+    return this.scrubDeclared(text, undefined, collector);
   }
 
   /**
    * Scrub text whose format is declared (a resource's MIME type), so a document without the usual
    * signs — a TOML file without tables — is still scrubbed as a document.
    *
+   * Like every public scrub, consistent within itself: a secret masked in one place is removed
+   * wherever else it occurs in the same text (`password=S … connected with S`).
+   *
    * @internal Used by {@link scrubByMimeType} and the tool-result boundary.
    */
   public scrubDeclared(text: string, format: DocumentFormat | undefined, collector?: LiteralCollector): string {
-    return this.scrubString(text, 0, collector, { format, markerQuote: '"' });
+    const own = new LiteralSet();
+    const scrubbed = this.scrubString(text, 0, alsoInto(own, collector), { format, markerQuote: '"' });
+    return createLiteralPurger(own.masked(), REDACTED_VALUE)?.text(scrubbed) ?? scrubbed;
   }
 
   /**
@@ -296,15 +312,11 @@ export class SecretScrubber {
    *   (masked ones of at least {@link MIN_COLLECT_LENGTH} characters). Callers
    *   use it to purge the same literals from TEXT derived from this object
    *   (e.g. a rendered tool result), where object-level rules cannot reach.
-   * @returns A new object with sensitive values redacted
+   * @returns A new object with sensitive values redacted; a secret masked in one field is also
+   *   removed from every other string of the object, and from numbers equal to it
    */
   public scrubObject(obj: unknown, collector?: LiteralCollector): unknown {
-    return this.scrubObjectRecursive(
-      obj,
-      { ancestors: new WeakSet(), memo: new WeakMap(), preserveTypes: false, depth: 0 },
-      "",
-      collector,
-    );
+    return this.scrubValue(obj, false, collector);
   }
 
   /**
@@ -315,12 +327,21 @@ export class SecretScrubber {
    * {@link scrubObject}, where `0` would read like a real value.
    */
   public scrubStructured(obj: unknown, collector?: LiteralCollector): unknown {
-    return this.scrubObjectRecursive(
+    return this.scrubValue(obj, true, collector);
+  }
+
+  /** Walk a value, then remove what the walk masked from the rest of it. */
+  private scrubValue(obj: unknown, preserveTypes: boolean, collector: LiteralCollector | undefined): unknown {
+    const own = new LiteralSet();
+    const scrubbed = this.scrubObjectRecursive(
       obj,
-      { ancestors: new WeakSet(), memo: new WeakMap(), preserveTypes: true, depth: 0 },
+      { ancestors: new WeakSet(), memo: new WeakMap(), preserveTypes, depth: 0 },
       "",
-      collector,
+      alsoInto(own, collector),
     );
+    // Dropped content is no secret by itself: it never leaves a field that keeps the same content.
+    const purger = createLiteralPurger(own.masked(), REDACTED_VALUE);
+    return purger === undefined ? scrubbed : purger.value(scrubbed, preserveTypes ? 0 : REDACTED_VALUE);
   }
 
   /** Report a masked or dropped literal to the collector, if it is long enough to purge safely. */

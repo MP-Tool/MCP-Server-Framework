@@ -124,6 +124,11 @@ Nothing to change in your code, but you may notice these. The details are in the
   its formatting and comments, also when declared as `application/json` or `application/toml`, which used to be
   re-serialized every time. A changed JSON document keeps its indentation; a changed TOML document comes back in
   smol-toml's normal form, without comments. A document is recognised whatever type is declared.
+- **Purging leaves scalars alone where an equal one is likely a coincidence**: a masked number leaves rendered text only
+  where it stands alone (not inside `12345` or `v1.1234`) and `structuredContent` only on an exact match; numbers in
+  embedded resources and documents, and dates anywhere, stay, so a mask cannot break JSON or TOML. The content of a
+  dropped field leaves rendered text only, a `resource_link` uri is never purged, and a masked span longer than 4096
+  characters (context masked to the end of a line or block) is purged by its lines only.
 
 ### Added
 
@@ -282,6 +287,12 @@ Nothing to change in your code, but you may notice these. The details are in the
   (`is_secret = true`) or an alerter's webhook URL stayed readable. Such a document is now recognised by its content
   (`{…}`/`[…]`, TOML table lines), scrubbed as an object with the same policy, paths counted from the document's root,
   and written back.
+- **What any part of a tool result masks is removed from every part**: the boundary purged the text only of values the
+  structured scrub masked, trying one JSON-escaped form, so a secret the text scrub found stayed in `structuredContent`
+  and one found in one text block stayed in the others. A result is now scrubbed in two phases: every part is scrubbed
+  and reports what it masked, then every part is purged of all of it — strings in `structuredContent`, text blocks,
+  embedded resources, `resource_link` names and descriptions — raw and JSON-escaped up to three levels. Each scrub call
+  is consistent within itself too: `password=S … connected with S` masks both.
 
 ### Fixed
 
@@ -485,6 +496,8 @@ Nothing to change in your code, but you may notice these. The details are in the
   JSON regexes, `expandKey` and the patterns compiled per scrubber instance are gone.
 - `scrub-toml.ts` gives way to `documents.ts`, format adapters that recognise, parse and write back JSON and TOML.
   `scrubByMimeType`, string values in objects, decoded literals and fenced blocks all take the same path.
+- Collected literals are removed in one linear pass, an Aho–Corasick automaton over each literal's raw and escaped forms,
+  instead of a `split`/`join` per literal and form; thousands of literals cost little more than one.
 
 ### Dependencies
 

@@ -16,5 +16,6 @@ export {
   REDACTED_VALUE,
 } from "./secret-scrubber.js";
 export type { SecretScrubberOptions, SecretScrubberConfig } from "./secret-scrubber.js";
-export { LiteralSet } from "./literal-purge.js";
-export type { LiteralCollector, LiteralOrigin } from "./literal-purge.js";
+export { LiteralSet, createLiteralPurger } from "./literal-purge.js";
+export type { LiteralCollector, LiteralOrigin, LiteralPurger } from "./literal-purge.js";
+export { formatOfMimeType } from "./documents.js";
