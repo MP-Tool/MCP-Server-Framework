@@ -100,6 +100,23 @@ const NUMERIC_METADATA_SEGMENTS: ReadonlySet<string> = new Set([
 const SEGMENT_SEPARATORS = /[_\-.\s]+/;
 
 /**
+ * Listed keys made of several segments (`oauth_code`), split once. Such a key is sensitive as a
+ * whole run of segments even when no single segment is (`oauth` and `code` mean nothing alone),
+ * so it is matched as a run, whatever separator the key uses (`github_oauth_code`, `OAUTH-CODE`).
+ */
+const MULTI_SEGMENT_KEYS: readonly (readonly string[])[] = SENSITIVE_KEYS.map((key) =>
+  key.toLowerCase().split(SEGMENT_SEPARATORS),
+).filter((parts) => parts.length > 1);
+
+/** Whether `run` appears in `segments` as consecutive segments. */
+function containsRun(segments: readonly string[], run: readonly string[]): boolean {
+  for (let start = 0; start + run.length <= segments.length; start++) {
+    if (run.every((part, offset) => segments[start + offset] === part)) return true;
+  }
+  return false;
+}
+
+/**
  * Pre-compiled blocklist patterns for word-boundary matching.
  * Built from the internal SENSITIVE_KEY_BLOCKLIST, each word regex-escaped — never user input.
  */
@@ -145,7 +162,8 @@ export function isNumericMetadataKey(key: string): boolean {
 /**
  * Check if a field/key name is sensitive and should be redacted.
  *
- * Algorithm (4 steps):
+ * Algorithm (5 steps):
+ * 0. A listed multi-segment key appearing as a run of segments → sensitive
  * 1. Check if the key contains any sensitive pattern (substring match)
  * 2. If the entire key is an exact blocklist word → not sensitive
  * 3. For compound keys (segments): only sensitive if at least one segment
@@ -166,6 +184,10 @@ export function isNumericMetadataKey(key: string): boolean {
  */
 export function isSensitiveKey(key: string): boolean {
   const lowerKey = key.toLowerCase();
+  const segments = lowerKey.split(SEGMENT_SEPARATORS).filter(Boolean);
+
+  // Step 0: A listed multi-segment key, whatever separator joins its segments
+  if (MULTI_SEGMENT_KEYS.some((run) => containsRun(segments, run))) return true;
 
   // Step 1: Check if the key matches any sensitive pattern
   const hasSensitiveMatch = SENSITIVE_KEYS.some((sensitiveKey) => lowerKey.includes(sensitiveKey.toLowerCase()));
@@ -178,7 +200,6 @@ export function isSensitiveKey(key: string): boolean {
   }
 
   // Step 3: Compound key analysis
-  const segments = lowerKey.split(SEGMENT_SEPARATORS).filter(Boolean);
   if (segments.length > 1) {
     return segments.some((segment) => {
       const isSensitive = SENSITIVE_KEYS.some((sk) => segment.includes(sk.toLowerCase()));

@@ -241,6 +241,9 @@ Nothing to change in your code, but you may notice these. The details are in the
 - **Proofs at the token endpoint cannot use up the DPoP memory of token holders**: one replay cache served both, and
   anyone can present a proof to the token endpoint, made with a key of their own. The two are now remembered apart. A
   flood at the token endpoint still fails closed there, within its rate limit.
+- **`oauth_code` is masked like every other listed key**: its segments, `oauth` and `code`, mean nothing alone, so the
+  segment check never matched it and the value stayed readable in objects, logs and tool results. A listed key made of
+  several segments now counts wherever those segments follow each other (`github_oauth_code`, `OAUTH-CODE`).
 
 ### Fixed
 
