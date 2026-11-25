@@ -166,6 +166,18 @@ export function scrubCallToolResult(
 }
 
 /**
+ * Scrub texts that leave the server together — the messages of one prompt, the values of one
+ * completion, the entries of one listing — as one unit, like a tool result: a secret found in one
+ * is removed from all of them. Throws when scrubbing fails; the caller withholds the output.
+ */
+export function scrubTexts(texts: readonly string[], scrubber: SecretScrubber): string[] {
+  const literals = new LiteralSet();
+  const scrubbed = texts.map((text) => scrubber.scrub(text, literals));
+  const purger = createLiteralPurger(literals.all(), REDACTED_VALUE);
+  return purger === undefined ? scrubbed : scrubbed.map((text) => purger.renderedText(text));
+}
+
+/**
  * Scrub an error on its way out of a capability: thrown errors reach the client as protocol
  * errors or tool-error text without passing the result boundary, and upstream errors can embed
  * credentials. Scrubs in place so the error's class and code survive (re-wrapping an `McpError`

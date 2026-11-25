@@ -27,7 +27,7 @@ import type {
 } from "../../types/index.js";
 import type { SecretScrubber } from "../../../utils/scrubbing/index.js";
 import { scrubByMimeType } from "../../../utils/scrubbing/index.js";
-import { scrubThrownError } from "./result-scrub.js";
+import { scrubTexts, scrubThrownError } from "./result-scrub.js";
 import { MCP_ATTRIBUTES } from "../../../telemetry/index.js";
 import { BaseRegistry, withProtocolErrors } from "./base-registry.js";
 import type { ScrubbingBindOptions } from "./base-registry.js";
@@ -362,7 +362,7 @@ export class ResourceRegistry implements ResourceProvider {
     for (const template of templates) {
       sdk.registerResource(
         template.name,
-        ResourceRegistry.buildSdkTemplate(template, logger),
+        ResourceRegistry.buildSdkTemplate(template, logger, options.resultScrubber),
         { description: template.description, mimeType: template.mimeType },
         withProtocolErrors((_uri: URL, variables: Record<string, string | string[]>, extra: ScopeCheckRequest) =>
           ResourceRegistry.readTemplateResource(template, variables, extra, options),
@@ -482,10 +482,19 @@ export class ResourceRegistry implements ResourceProvider {
     };
   }
 
-  /** Builds the SDK template with its list and completion callbacks. */
-  private static buildSdkTemplate(template: ResourceTemplateDefinition, logger: Logger): SdkResourceTemplate {
+  /**
+   * Builds the SDK template with its list and completion callbacks. A listing reaches the client
+   * like any output, so with a scrubber bound its names and descriptions are scrubbed as one unit;
+   * a uri is scrubbed but never purged, as in a tool result's links. A failing list or scrub lists
+   * nothing.
+   */
+  private static buildSdkTemplate(
+    template: ResourceTemplateDefinition,
+    logger: Logger,
+    scrubber: SecretScrubber | undefined,
+  ): SdkResourceTemplate {
     const completeCallbacks = template.complete
-      ? ResourceRegistry.buildResourceCompleteCallbacks(template.uriTemplate, template.complete)
+      ? ResourceRegistry.buildResourceCompleteCallbacks(template.uriTemplate, template.complete, scrubber)
       : undefined;
 
     const listFn = template.list;
@@ -493,13 +502,23 @@ export class ResourceRegistry implements ResourceProvider {
       list: listFn
         ? async () => {
             try {
-              const items = await listFn();
+              const items = (await listFn()).map((item) => ({
+                uri: item.uri,
+                name: item.name ?? template.name,
+                description: item.description ?? template.description,
+                mimeType: item.mimeType ?? template.mimeType,
+              }));
+              if (scrubber === undefined) return { resources: items };
+              const texts = scrubTexts(
+                items.flatMap((item) => [item.name, item.description]),
+                scrubber,
+              );
               return {
-                resources: items.map((item) => ({
-                  uri: item.uri,
-                  name: item.name ?? template.name,
-                  description: item.description ?? template.description,
-                  mimeType: item.mimeType ?? template.mimeType,
+                resources: items.map((item, index) => ({
+                  ...item,
+                  uri: scrubber.scrub(item.uri),
+                  name: texts[2 * index] ?? "",
+                  description: texts[2 * index + 1] ?? "",
                 })),
               };
             } catch (error) {
@@ -559,11 +578,12 @@ export class ResourceRegistry implements ResourceProvider {
   private static buildResourceCompleteCallbacks(
     uriTemplate: string,
     complete: CompletionCallback,
+    scrubber: SecretScrubber | undefined,
   ): Record<string, (value: string) => string[] | Promise<string[]>> {
     const callbacks: Record<string, (value: string) => string[] | Promise<string[]>> = {};
 
     for (const variable of uriTemplateVariables(uriTemplate)) {
-      callbacks[variable] = safeComplete(complete, variable, logger);
+      callbacks[variable] = safeComplete(complete, variable, logger, scrubber);
     }
 
     return callbacks;

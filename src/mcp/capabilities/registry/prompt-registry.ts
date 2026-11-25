@@ -19,10 +19,11 @@ import type { z } from "zod";
 
 import type { PromptDefinition, PromptMessage, PromptProvider, CompletionCallback } from "../../types/index.js";
 import type { Logger } from "../../../logger/index.js";
+import type { SecretScrubber } from "../../../utils/scrubbing/index.js";
 import { MCP_ATTRIBUTES } from "../../../telemetry/index.js";
 import { BaseRegistry, withProtocolErrors } from "./base-registry.js";
 import type { ScrubbingBindOptions } from "./base-registry.js";
-import { scrubThrownError } from "./result-scrub.js";
+import { scrubTexts, scrubThrownError } from "./result-scrub.js";
 import { AppError } from "../../../errors/index.js";
 import { logOperationFailure, runBoundOperation, safeComplete } from "./bound-operation.js";
 import { checkScopes } from "./scope-enforcement.js";
@@ -148,7 +149,7 @@ export class PromptRegistry extends BaseRegistry<PromptDefinition> implements Pr
       // Wrap schema fields with SDK's completable() when a complete callback is provided
       const completableShape =
         argsShape && prompt.complete
-          ? PromptRegistry.wrapShapeWithCompletable(argsShape, prompt.complete, logger)
+          ? PromptRegistry.wrapShapeWithCompletable(argsShape, prompt.complete, logger, resultScrubber)
           : argsShape;
 
       const config: {
@@ -186,10 +187,13 @@ export class PromptRegistry extends BaseRegistry<PromptDefinition> implements Pr
 
               span.setAttribute(MCP_ATTRIBUTES.RESULT_CONTENT_COUNT, messages.length);
 
+              // Prompt messages reach the model like tool results do: scrubbed as one unit.
+              const texts = messages.map((m: PromptMessage) => m.content);
+              const scrubbed = resultScrubber === undefined ? texts : scrubTexts(texts, resultScrubber);
               return {
-                messages: messages.map((m: PromptMessage) => ({
+                messages: messages.map((m: PromptMessage, index) => ({
                   role: m.role,
-                  content: { type: "text" as const, text: m.content },
+                  content: { type: "text" as const, text: scrubbed[index] ?? "" },
                 })),
               };
             },
@@ -250,6 +254,7 @@ export class PromptRegistry extends BaseRegistry<PromptDefinition> implements Pr
     shape: Record<string, z.ZodType>,
     complete: CompletionCallback,
     logger: Logger,
+    scrubber: SecretScrubber | undefined,
   ): Record<string, z.ZodType> {
     const wrapped: Record<string, z.ZodType> = {};
 
@@ -261,7 +266,7 @@ export class PromptRegistry extends BaseRegistry<PromptDefinition> implements Pr
       // @sdk-constraint — the SDK types the value by the erased schema; a completion argument is a string
       wrapped[fieldName] = completable(
         cloned,
-        safeComplete(complete, fieldName, logger) as (value: unknown) => Promise<string[]>,
+        safeComplete(complete, fieldName, logger, scrubber) as (value: unknown) => Promise<string[]>,
       );
     }
 

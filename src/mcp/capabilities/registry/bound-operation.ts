@@ -14,7 +14,9 @@ import { withSpan, MCP_ATTRIBUTES, SpanKind } from "../../../telemetry/index.js"
 import type { AsyncSpanCallback } from "../../../telemetry/index.js";
 import { getServerMetrics } from "../../../telemetry/metrics.js";
 import { errorMessage } from "../../../utils/error-helpers.js";
+import type { SecretScrubber } from "../../../utils/scrubbing/index.js";
 import type { CompletionCallback } from "../../types/index.js";
+import { scrubTexts } from "./result-scrub.js";
 
 type OperationSpan = Parameters<AsyncSpanCallback<unknown>>[0];
 
@@ -83,17 +85,20 @@ export function logOperationFailure(logger: Logger, message: string, subject: st
 }
 
 /**
- * Binds a completion callback to one argument. Completion is a convenience, so a failing callback
- * completes nothing instead of failing the request.
+ * Binds a completion callback to one argument. Its values reach the client like any output, so they
+ * are scrubbed as one unit when a scrubber is bound. Completion is a convenience: a failing callback,
+ * or a failing scrub, completes nothing instead of failing the request.
  */
 export function safeComplete(
   complete: CompletionCallback,
   argName: string,
   logger: Logger,
+  scrubber: SecretScrubber | undefined,
 ): (value: string) => Promise<string[]> {
   return async (value) => {
     try {
-      return (await complete(argName, value)).values;
+      const { values } = await complete(argName, value);
+      return scrubber === undefined ? values : scrubTexts(values, scrubber);
     } catch (error) {
       logger.warn("Completion callback failed for '%s': %s", argName, errorMessage(error));
       return [];

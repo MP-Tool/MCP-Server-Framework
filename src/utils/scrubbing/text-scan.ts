@@ -639,7 +639,13 @@ class TextScanner {
     }
     let stop = end;
     while (stop > at && isSpace(this.code(stop - 1))) stop--;
+    const value = this.text.slice(at, stop);
+    if (value.length === 0 || value === REDACTED_VALUE) return end;
     this.mask(at, stop, bare ? REDACTED_VALUE : this.quotedMask(spec));
+    // Where an unquoted value ends is a guess, so both readings are secrets elsewhere: the whole
+    // run, and its first word (`token=abc please` holds `abc`).
+    const firstWord = value.split(/[ \t]/, 1)[0] ?? "";
+    if (firstWord !== value) this.ctx.report(firstWord);
     return end;
   }
 

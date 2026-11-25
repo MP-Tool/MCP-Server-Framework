@@ -497,6 +497,9 @@ createServer({
 - **Fail-closed**: if scrubbing itself fails, the result is withheld and replaced by a generic
   error — an unscrubbed result never leaves the server.
 - Tools whose purpose is returning a secret opt out via `defineTool({ scrubResult: false })`.
+- Prompt messages, completion values and resource template listings pass the same scrubber, each
+  as one unit. `_meta` and annotations are protocol metadata and stay as written — keep secrets
+  out of them.
 - `resources/read` bypasses this boundary entirely, so resources are scrubbed at two sibling
   stages instead: ephemeral resources are scrubbed on register in the `DynamicResourceRegistry`
   (same `scrub` option shape on `configureDynamicResourceRegistry`); static resources/templates

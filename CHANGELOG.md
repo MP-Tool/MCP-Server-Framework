@@ -129,6 +129,8 @@ Nothing to change in your code, but you may notice these. The details are in the
   embedded resources and documents, and dates anywhere, stay, so a mask cannot break JSON or TOML. The content of a
   dropped field leaves rendered text only, a `resource_link` uri is never purged, and a masked span longer than 4096
   characters (context masked to the end of a line or block) is purged by its lines only.
+- **An unquoted value is also purged elsewhere by its first word**: where it ends is a guess, so `token=abc please`
+  removes both `abc please` and `abc` from the rest of the output.
 
 ### Added
 
@@ -298,6 +300,11 @@ Nothing to change in your code, but you may notice these. The details are in the
   following lines with it, and a YAML block in a message was not recognised as one. The scrubber now runs first, on
   the file and console output, the message sent to the client, and log notifications; the guard still escapes what is
   written, so one call stays one line.
+- **Prompt messages, completion values and resource listings are scrubbed**: they reach the client like tool results,
+  and server code fills them from upstream data, but only thrown errors were scrubbed. The messages of one prompt, the
+  values of one completion and the entries of one template listing are each scrubbed as one unit; a listed uri is
+  scrubbed but never purged. A failing scrub fails the prompt, and completes or lists nothing. `_meta` and annotations
+  stay as written: they are protocol metadata, so keep secrets out of them.
 
 ### Fixed
 
