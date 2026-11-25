@@ -18,11 +18,14 @@ export type ReportLiteral = (literal: string) => void;
 /** JWTs: three base64url segments, the first one a JSON header (`eyJ…`). */
 const JWT_REGEX = /\beyJ[a-zA-Z0-9-_]+\.[a-zA-Z0-9-_]+\.[a-zA-Z0-9-_]+/g;
 
-/** `Bearer <token>`; the scheme word is kept. */
-const BEARER_REGEX = /\b(Bearer\s+)([a-zA-Z0-9._~+\-/=]+)/gi;
+/**
+ * `Bearer <token>` on one line; the scheme word is kept. A token (RFC 6750 `b64token`) never starts
+ * with `=`, which is padding only — so `bearer = "…"`, a key named bearer, is not read as one.
+ */
+const BEARER_REGEX = /\b(Bearer[ \t]+)([A-Za-z0-9._~+\-/]+=*)/gi;
 
-/** `Basic <base64>`; the scheme word is kept. Shorter than 8 characters is too likely an ordinary word. */
-const BASIC_AUTH_REGEX = /\b(Basic\s+)([A-Za-z0-9+/=]{8,})/gi;
+/** `Basic <base64>` on one line; the scheme word is kept. Shorter than 8 characters is too likely a word. */
+const BASIC_AUTH_REGEX = /\b(Basic[ \t]+)([A-Za-z0-9+/]{8,}={0,2})/gi;
 
 /** AWS access key ids: `AKIA` and 16 upper-case alphanumerics. */
 const AWS_KEY_REGEX = /AKIA[0-9A-Z]{16}/g;
@@ -69,10 +72,12 @@ export function maskValueShapes(text: string, report: ReportLiteral): string {
  */
 function maskPrivateKeys(text: string, report: ReportLiteral): string {
   if (!text.includes("PRIVATE KEY")) return text;
-  const begin = new RegExp(PRIVATE_KEY_BEGIN.source, "g");
   let out = "";
   let copied = 0;
-  for (let match = begin.exec(text); match !== null; match = begin.exec(text)) {
+  let resumeAt = 0;
+  for (const match of text.matchAll(PRIVATE_KEY_BEGIN)) {
+    // A BEGIN line inside a block already handled is part of that block's body.
+    if (match.index < resumeAt) continue;
     const bodyStart = match.index + match[0].length;
     const endLine = `-----END ${match[1] ?? ""}-----`;
     const endAt = text.indexOf(endLine, bodyStart);
@@ -84,7 +89,7 @@ function maskPrivateKeys(text: string, report: ReportLiteral): string {
       copied = to;
     }
     if (endAt === -1) break;
-    begin.lastIndex = endAt + endLine.length;
+    resumeAt = endAt + endLine.length;
   }
   return copied === 0 ? text : out + text.slice(copied);
 }
@@ -149,8 +154,8 @@ function scrubUrlCredentials(text: string, report: ReportLiteral): string {
       copied = cursor;
       searchFrom = cursor;
     } else if (text[cursor] === ":") {
-      const password = text.slice(cursor + 1, lastAt);
-      if (password !== REDACTED_VALUE) report(password);
+      const credential = text.slice(cursor + 1, lastAt);
+      if (credential !== REDACTED_VALUE) report(credential);
       out += `${text.slice(copied, cursor + 1)}${REDACTED_VALUE}`;
       copied = lastAt;
       searchFrom = lastAt;

@@ -6,116 +6,39 @@
  * consumers (tool-result boundary, resource registries) — a reusable primitive,
  * not a logger-specific concern.
  *
+ * One string is scrubbed the same way wherever it sits — a log line, an object
+ * field, the decoded content of a JSON string inside another text: the text
+ * scanner (`text-scan.ts`) masks the values of sensitive keys and hands every
+ * literal it meets back here as a string of its own, then the value-shape passes
+ * (`value-shapes.ts`) mask what is recognisable without a key. Whether a key is
+ * sensitive is decided by {@link SecretScrubber.isSensitiveKey} alone, for object
+ * keys and keys in text alike.
+ *
  * @module utils/scrubbing/secret-scrubber
  */
 
-/* eslint-disable security/detect-non-literal-regexp -- redaction patterns are compiled from the
-   framework's own SENSITIVE_KEYS blocklist and internal constants, plus consumer-declared
-   `additionalKeys` that are individually regex-escaped via escapeRegex() — the resulting
-   alternations are always literal, no regex semantics can be injected. */
-import {
-  SENSITIVE_KEYS as BASE_SENSITIVE_KEYS,
-  isSensitiveKey as baseSensitiveKeyCheck,
-  escapeRegex,
-  isNumericMetadataKey,
-} from "../sensitive-keys.js";
+import { isSensitiveKey as baseSensitiveKeyCheck, isNumericMetadataKey } from "../sensitive-keys.js";
 import { scrubTomlContent } from "./scrub-toml.js";
 import { REDACTED_VALUE, maskValueShapes } from "./value-shapes.js";
+import { scanText } from "./text-scan.js";
+import type { NestedHint } from "./text-scan.js";
+import { MIN_COLLECT_LENGTH } from "./literal-purge.js";
+import type { LiteralCollector, LiteralOrigin } from "./literal-purge.js";
 
 /** Mask applied to redacted values (distinct from the errors module's bracket-style `[REDACTED]`). */
 export { REDACTED_VALUE };
 
 /**
- * Key-driven text patterns, compiled per key set.
- *
- * The KV and URL-param passes embed the sensitive key names directly in their
- * regex alternations, so they must be recompiled per scrubber instance —
- * otherwise consumer-declared `additionalKeys` would apply to object-key
- * matching and the JSON pass, but silently NOT to plain-text `KEY=value`
- * blocks (their primary use case) or URL query parameters.
+ * How many times a string may be decoded inside another (a JSON string inside a
+ * JSON string inside a log line, …). Real data needs about seven levels. Deeper
+ * levels are still scanned and masked in place, only no longer decoded: without
+ * a bound, escapes such as `\` would let nesting grow with the input and
+ * the work with it.
  */
-interface CompiledKeyPatterns {
-  /** `key=value` / `key: value` pairs with a sensitive key */
-  readonly kvRegex: RegExp;
-  /** Sensitive URL query parameters (`?key=value` / `&key=value`) */
-  readonly urlParamRegex: RegExp;
-  /** Lowercased key fragments for the fast includes() pre-check */
-  readonly kvKeysLower: readonly string[];
-}
+const MAX_DECODE_DEPTH = 10;
 
-/** Base keys minus the ones handled by dedicated passes (Bearer/Basic auth). */
-const KV_BASE_KEYS = BASE_SENSITIVE_KEYS.filter((k) => !["bearer", "authorization"].includes(k.toLowerCase()));
-const URL_PARAM_BASE_KEYS = BASE_SENSITIVE_KEYS.filter(
-  (k) => !["bearer", "authorization", "key"].includes(k.toLowerCase()),
-);
-
-/**
- * Compile the key-driven text patterns for the base keys plus the given
- * consumer `additionalKeys` (each regex-escaped — explicit declarations join
- * both alternations unfiltered).
- */
-function compileKeyPatterns(additionalKeys: readonly string[]): CompiledKeyPatterns {
-  const extra = additionalKeys.map((k) => escapeRegex(k));
-  const kvPattern = [...KV_BASE_KEYS, ...extra].join("|");
-  const urlPattern = [...URL_PARAM_BASE_KEYS, ...extra].join("|");
-  return {
-    // Use custom boundary instead of \b — word boundaries treat _ as a word character,
-    // so \bapi_key\b fails to match in "my_api_key=secret". Adding _ - . to the boundary
-    // class ensures compound keys like my_api_key, app.secret, my-token are matched.
-    // The separator accepts a closing single quote (`'x-api-key': ...`, as util.inspect prints
-    // objects). Double-quoted keys are JSON and belong to the JSON passes, which know booleans.
-    // A quoted value runs to its closing quote, spaces included; without one, an opening quote
-    // still counts as value, so an unterminated quote cannot hide a secret from the match.
-    kvRegex: new RegExp(
-      `(^|[\\s"'{(,;_\\-.])(${kvPattern})('?\\s*[:=]\\s*)("[^"\\n]+"|'[^'\\n]+'|["']?[^\\s"]+)`,
-      "gi",
-    ),
-    urlParamRegex: new RegExp(`([?&](?:${urlPattern})=)([^&\\s]+)`, "gi"),
-    kvKeysLower: [...KV_BASE_KEYS, ...additionalKeys].map((k) => k.toLowerCase()),
-  };
-}
-
-/** Characters that continue an identifier when widening a matched key fragment. */
-const KEY_CHAR = /[A-Za-z0-9_.-]/;
-
-/**
- * Widen a matched sensitive fragment to the full compound key around it.
- *
- * The KV pattern matches only the fragment (`secret` inside `is_secret`), but
- * `allowKeys` is an EXACT-name contract — it can only be honored against the
- * whole key. A linear character scan over identifier characters is enough and,
- * unlike widening the regex itself, carries no backtracking cost.
- *
- * @param text - The string being scrubbed
- * @param start - Index where the matched fragment begins
- * @param length - Length of the matched fragment
- * @returns The surrounding compound key, lowercased
- */
-function expandKey(text: string, start: number, length: number): string {
-  let from = start;
-  while (from > 0 && KEY_CHAR.test(text[from - 1] as string)) from--;
-  let to = start + length;
-  while (to < text.length && KEY_CHAR.test(text[to] as string)) to++;
-  return text.slice(from, to).toLowerCase();
-}
-
-/**
- * Regex to match a JSON string pair `"key": "value"`. The compiled KV_REGEX above
- * only matches `key=value` / `key: value` forms — the quote between key and colon
- * breaks its separator — so rendered JSON (`JSON.stringify` output in tool results)
- * needs its own pass. Key/value charsets exclude unescaped quotes, so the closing
- * delimiter is unambiguous (linear scan, no nested quantifiers).
- */
-const JSON_KV_REGEX = /"([^"\\\n]+)"(\s*:\s*)"((?:[^"\\\n]|\\.)*)"/g;
-
-/** A JSON number pair, `"key": 123`. Only numbers: booleans and null cannot hold a secret. */
-const JSON_NUMBER_REGEX = /"([^"\\\n]+)"(\s*:\s*)(-?\d[\d.eE+-]*)(?=\s*(?:[,}\]]|$))/gm;
-
-/** Same for JSON embedded inside a JSON string, i.e. `\"key\": 123`. */
-const ESCAPED_JSON_NUMBER_REGEX = /\\"([^"\\\n]+)\\"(\s*:\s*)(-?\d[\d.eE+-]*)(?=\s*(?:[,}\]]|$))/gm;
-
-/** Same for JSON embedded inside a JSON string, i.e. `\"key\": \"value\"`. */
-const ESCAPED_JSON_KV_REGEX = /\\"([^"\\\n]+)\\"(\s*:\s*)\\"((?:[^"\\]|\\[^"])*)\\"/g;
+/** The hint for a string that starts a scrub: masks are quoted with `"`. */
+const TOP_LEVEL: NestedHint = { markerQuote: '"' };
 
 /**
  * Configuration for a {@link SecretScrubber}.
@@ -133,15 +56,8 @@ export interface SecretScrubberOptions {
    * matches the `key` fragment but is not a secret. Values of allowlisted keys
    * still pass through the string/value-shape scrubbing.
    *
-   * Scope: object keys (`scrubObject`), JSON pairs in text, and the flat-text
-   * `key=value` pass — the last one widens its matched fragment to the
-   * surrounding compound key so exact allowlist entries apply there too
-   * (`is_secret = true` stays a boolean, in prose and in query strings alike).
-   *
-   * One narrow exception: the URL-query-parameter pass runs first and matches
-   * bare base names, so a query parameter named exactly like a base sensitive
-   * key is redacted even when allowlisted — `?secret=x` stays masked while
-   * `secret=x` in plain text does not. Over-redaction, i.e. the safe direction.
+   * Applies wherever a key is judged: object keys, keys in text (`key=value`,
+   * `key: value`, JSON and YAML pairs) and URL query parameters.
    *
    * Explicit rules (`dropKeys`, `sensitivePaths`, `maskWhenSibling`) are
    * consumer declarations and win over `allowKeys`.
@@ -157,6 +73,7 @@ export interface SecretScrubberOptions {
    * scrubbed objects — for fields that are both secret-bearing and bulky
    * (e.g. post-interpolation deploy artifacts). String leaves under a dropped
    * field are still reported to the collector so derived text can be purged.
+   * In text, where a field cannot be removed, the value of such a key is masked.
    */
   readonly dropKeys?: readonly string[];
 
@@ -185,13 +102,6 @@ interface SiblingRule {
   readonly equals: unknown;
   readonly keys: ReadonlySet<string>;
 }
-
-/**
- * Masked/dropped string values shorter than this are NOT reported to the
- * collector — replacing tiny literals (e.g. `"1"`, `"on"`) in derived text
- * would corrupt unrelated content far more than it protects.
- */
-const MIN_COLLECT_LENGTH = 4;
 
 /**
  * Per-walk traversal state for {@link SecretScrubber.scrubObject}.
@@ -228,9 +138,6 @@ export class SecretScrubber {
   /** Lowercased exact key names exempt from key-based redaction. */
   private readonly allowKeys: ReadonlySet<string>;
 
-  /** Key-driven text patterns (KV + URL params), including `additionalKeys`. */
-  private readonly patterns: CompiledKeyPatterns;
-
   /** Lowercased key names removed entirely from scrubbed objects. */
   private readonly dropKeys: ReadonlySet<string>;
 
@@ -259,7 +166,6 @@ export class SecretScrubber {
    */
   constructor(options: SecretScrubberOptions = {}) {
     this.additionalKeys = options.additionalKeys ?? [];
-    this.patterns = compileKeyPatterns(this.additionalKeys);
     this.dropKeys = new Set((options.dropKeys ?? []).map((k) => k.toLowerCase()));
     this.sensitivePaths = (options.sensitivePaths ?? []).map((p) => p.toLowerCase());
     this.pathScopeSegments = Math.max(0, ...this.sensitivePaths.map((p) => p.split(".").length - 1));
@@ -279,79 +185,35 @@ export class SecretScrubber {
   /**
    * Scrub secrets from a text string.
    *
-   * Handles:
-   * - JWTs (eyJ...)
-   * - Bearer tokens
-   * - Key-value pairs with sensitive keys
+   * Masks the values of sensitive keys in every form the text spells them —
+   * `key=value`, `key: value`, JSON and YAML pairs, query parameters — however
+   * they are quoted or escaped, and secrets recognisable by their shape: private
+   * keys, JWTs, `Bearer`/`Basic` credentials, AWS key ids, URL credentials.
    *
    * @param text - The text to scrub
+   * @param collector - Optional sink receiving every masked value, so other
+   *   representations of the same data can be purged of it
    * @returns The scrubbed text
    */
-  public scrub(text: string): string {
-    // 1–5. Secrets recognised by their shape: private keys, JWTs, auth headers, AWS keys, URL credentials
-    let scrubbed = maskValueShapes(text, () => undefined);
-
-    // 6. Sensitive URL query parameters - "?password=xxx&api_key=yyy"
-    scrubbed = scrubbed.replace(this.patterns.urlParamRegex, `$1${REDACTED_VALUE}`);
-
-    // 7. Context-based Scrubbing (Key-Value pairs)
-    // Pre-check: skip expensive regex if no sensitive key substring is present
-    const lowerScrubbed = scrubbed.toLowerCase();
-    if (this.patterns.kvKeysLower.some((k) => lowerScrubbed.includes(k))) {
-      scrubbed = scrubbed.replace(
-        this.patterns.kvRegex,
-        (match: string, prefix: string, key: string, sep: string, value: string, offset: number, whole: string) => {
-          // Don't redact if already redacted
-          if (value.includes(REDACTED_VALUE)) return match;
-          // The pattern matches the sensitive FRAGMENT (`secret` inside `is_secret`).
-          // Widen it to the surrounding compound key so an allowlisted name is
-          // honored here too — otherwise `is_secret = true` gets masked into a
-          // string, which is both wrong and enough to break a config document.
-          const fullKey = expandKey(whole, offset + prefix.length, key.length);
-          if (this.allowKeys.has(fullKey)) return match;
-          if (isNumericMetadataKey(fullKey) && !Number.isNaN(Number(value))) return match;
-          const quote = /^(["']).*\1$/.test(value) ? (value[0] as string) : "";
-          return `${prefix}${key}${sep}${quote}${REDACTED_VALUE}${quote}`;
-        },
-      );
-    }
-
-    // 8. Rendered JSON (`"key": "value"`, plain and \"-escaped) — the KV pass above
-    // can't match these (the quote between key and colon breaks its separator).
-    // Callback-based so isSensitiveKey() applies, honoring additionalKeys/allowKeys.
-    if (scrubbed.includes('"')) {
-      scrubbed = scrubbed.replace(JSON_KV_REGEX, (m, key: string, sep: string, value: string) =>
-        this.redactJsonPair(m, key, sep, value, '"'),
-      );
-      scrubbed = scrubbed.replace(ESCAPED_JSON_KV_REGEX, (m, key: string, sep: string, value: string) =>
-        this.redactJsonPair(m, key, sep, value, '\\"'),
-      );
-      scrubbed = scrubbed.replace(JSON_NUMBER_REGEX, (m, key: string, sep: string) =>
-        this.redactJsonNumber(m, key, sep, '"'),
-      );
-      scrubbed = scrubbed.replace(ESCAPED_JSON_NUMBER_REGEX, (m, key: string, sep: string) =>
-        this.redactJsonNumber(m, key, sep, '\\"'),
-      );
-    }
-
-    return scrubbed;
+  public scrub(text: string, collector?: LiteralCollector): string {
+    return this.scrubString(text, 0, collector, TOP_LEVEL);
   }
 
   /**
-   * Redact one matched JSON string pair when its key is sensitive; return the
-   * match unchanged otherwise (or when the value is already redacted).
-   * `quote` is the pair's quote token — `"` for plain JSON, `\"` for JSON
-   * embedded inside a JSON string.
+   * Scrub one string: its sensitive pairs first, then what is recognisable by
+   * shape. `depth` counts how many encodings the string sat inside.
    */
-  private redactJsonPair(match: string, key: string, sep: string, value: string, quote: '"' | '\\"'): string {
-    if (value.includes(REDACTED_VALUE) || !this.isSensitiveKey(key)) return match;
-    return `${quote}${key}${quote}${sep}${quote}${REDACTED_VALUE}${quote}`;
-  }
-
-  /** Redact one matched JSON number pair by the same rule as {@link maskLeaves}. */
-  private redactJsonNumber(match: string, key: string, sep: string, quote: '"' | '\\"'): string {
-    if (!this.isSensitiveKey(key) || isNumericMetadataKey(key)) return match;
-    return `${quote}${key}${quote}${sep}${quote}${REDACTED_VALUE}${quote}`;
+  private scrubString(text: string, depth: number, collector: LiteralCollector | undefined, hint: NestedHint): string {
+    const report = (literal: string): void => this.report(literal, "masked", collector);
+    const scanned = scanText(text, {
+      isSecretKey: (key) => this.isSensitiveKey(key) || this.dropKeys.has(key.toLowerCase()),
+      isMetadataKey: isNumericMetadataKey,
+      nested: (content, nestedHint) => this.scrubString(content, depth + 1, collector, nestedHint),
+      report,
+      markerQuote: hint.markerQuote,
+      raw: depth >= MAX_DECODE_DEPTH,
+    });
+    return maskValueShapes(scanned, report);
   }
 
   /**
@@ -359,17 +221,17 @@ export class SecretScrubber {
    *
    * Applies, in order per key: `dropKeys` (field removed), `maskWhenSibling`
    * and `sensitivePaths` (value masked), then the key-name heuristics
-   * (`isSensitiveKey`); plain string values are scrubbed for embedded secrets
+   * (`isSensitiveKey`); plain string values are scrubbed like any text
    * (e.g., "password=secret123" patterns).
    *
    * @param obj - The object to scrub
-   * @param collector - Optional sink receiving every masked/dropped string
-   *   leaf (length ≥ {@link MIN_COLLECT_LENGTH}). Callers use it to purge the
-   *   same literals from TEXT derived from this object (e.g. a rendered tool
-   *   result), where object-level rules cannot reach.
+   * @param collector - Optional sink receiving every masked or dropped value
+   *   (masked ones of at least {@link MIN_COLLECT_LENGTH} characters). Callers
+   *   use it to purge the same literals from TEXT derived from this object
+   *   (e.g. a rendered tool result), where object-level rules cannot reach.
    * @returns A new object with sensitive values redacted
    */
-  public scrubObject(obj: unknown, collector?: Set<string>): unknown {
+  public scrubObject(obj: unknown, collector?: LiteralCollector): unknown {
     return this.scrubObjectRecursive(
       obj,
       { ancestors: new WeakSet(), memo: new WeakMap(), preserveTypes: false },
@@ -385,7 +247,7 @@ export class SecretScrubber {
    * type mismatch would turn a successful call into an error. Logs and audit records use
    * {@link scrubObject}, where `0` would read like a real value.
    */
-  public scrubStructured(obj: unknown, collector?: Set<string>): unknown {
+  public scrubStructured(obj: unknown, collector?: LiteralCollector): unknown {
     return this.scrubObjectRecursive(
       obj,
       { ancestors: new WeakSet(), memo: new WeakMap(), preserveTypes: true },
@@ -394,12 +256,16 @@ export class SecretScrubber {
     );
   }
 
-  /** Report a masked/dropped leaf value to the collector (strings and numbers, min length). */
-  private collect(value: unknown, collector: Set<string> | undefined): void {
-    const literal = typeof value === "number" || typeof value === "bigint" ? String(value) : value;
-    if (collector && typeof literal === "string" && literal.length >= MIN_COLLECT_LENGTH) {
-      collector.add(literal);
-    }
+  /** Report a masked or dropped literal to the collector, if it is long enough to purge safely. */
+  private report(literal: string, origin: LiteralOrigin, collector: LiteralCollector | undefined): void {
+    if (collector && literal.trim().length >= MIN_COLLECT_LENGTH) collector.add(literal, origin);
+  }
+
+  /** Report a masked or dropped leaf value (strings, numbers and dates). */
+  private collect(value: unknown, origin: LiteralOrigin, collector: LiteralCollector | undefined): void {
+    if (typeof value === "string") this.report(value, origin, collector);
+    else if (typeof value === "number" || typeof value === "bigint") this.report(String(value), origin, collector);
+    else if (value instanceof Date) this.report(value.toISOString(), origin, collector);
   }
 
   /**
@@ -411,18 +277,19 @@ export class SecretScrubber {
    */
   private collectLeaves(
     value: unknown,
-    collector: Set<string> | undefined,
+    origin: LiteralOrigin,
+    collector: LiteralCollector | undefined,
     seen: WeakSet<object> = new WeakSet(),
   ): void {
     if (!collector) return;
-    if (typeof value !== "object" || value === null) {
-      this.collect(value, collector);
+    if (typeof value !== "object" || value === null || value instanceof Date) {
+      this.collect(value, origin, collector);
       return;
     }
     if (seen.has(value)) return;
     seen.add(value);
     for (const child of Array.isArray(value) ? value : Object.values(value)) {
-      this.collectLeaves(child, collector, seen);
+      this.collectLeaves(child, origin, collector, seen);
     }
   }
 
@@ -431,12 +298,12 @@ export class SecretScrubber {
    * collector. Under the name heuristics (`explicit` false) booleans cannot hold a secret and
    * stay, and a number stays only when its key names metadata ({@link isNumericMetadataKey}).
    * An explicit rule masks both. Null stays either way; a circular reference is masked like a
-   * leaf.
+   * leaf, and so is a date, which has no fields of its own to keep.
    */
   private maskLeaves(
     value: unknown,
     key: string,
-    collector: Set<string> | undefined,
+    collector: LiteralCollector | undefined,
     mode: { readonly preserveTypes: boolean; readonly explicit: boolean },
     ancestors: WeakSet<object> = new WeakSet(),
   ): unknown {
@@ -444,11 +311,11 @@ export class SecretScrubber {
     if (typeof value === "boolean") return mode.explicit ? false : value;
     if (typeof value === "number") {
       if (!mode.explicit && isNumericMetadataKey(key)) return value;
-      this.collect(value, collector);
+      this.collect(value, "masked", collector);
       return mode.preserveTypes ? 0 : REDACTED_VALUE;
     }
-    if (typeof value !== "object") {
-      this.collect(value, collector);
+    if (typeof value !== "object" || value instanceof Date) {
+      this.collect(value, "masked", collector);
       return REDACTED_VALUE;
     }
     if (ancestors.has(value)) return REDACTED_VALUE;
@@ -508,12 +375,12 @@ export class SecretScrubber {
     obj: unknown,
     state: ScrubTraversalState,
     path: string,
-    collector: Set<string> | undefined,
+    collector: LiteralCollector | undefined,
   ): unknown {
     if (typeof obj !== "object" || obj === null) {
       // Scrub string values for embedded secrets (e.g., "token=abc123")
       if (typeof obj === "string") {
-        return this.scrub(obj);
+        return this.scrubString(obj, 0, collector, TOP_LEVEL);
       }
       return obj;
     }
@@ -557,7 +424,7 @@ export class SecretScrubber {
     obj: object,
     state: ScrubTraversalState,
     path: string,
-    collector: Set<string> | undefined,
+    collector: LiteralCollector | undefined,
   ): unknown {
     if (Array.isArray(obj)) {
       return obj.map((item) => this.scrubObjectRecursive(item, state, path, collector));
@@ -583,7 +450,7 @@ export class SecretScrubber {
 
       // 1. Dropped fields disappear entirely (leaves still reach the collector).
       if (this.dropKeys.has(keyLower)) {
-        this.collectLeaves(value, collector);
+        this.collectLeaves(value, "dropped", collector);
         continue;
       }
 
@@ -593,7 +460,7 @@ export class SecretScrubber {
         if (state.preserveTypes) {
           redacted[key] = this.maskLeaves(value, key, collector, { preserveTypes: true, explicit: true });
         } else {
-          this.collectLeaves(value, collector);
+          this.collectLeaves(value, "masked", collector);
           redacted[key] = REDACTED_VALUE;
         }
         continue;
@@ -608,7 +475,7 @@ export class SecretScrubber {
       } else if (typeof value === "object") {
         redacted[key] = this.scrubObjectRecursive(value, state, childPath, collector);
       } else if (typeof value === "string") {
-        redacted[key] = this.scrub(value);
+        redacted[key] = this.scrubString(value, 0, collector, TOP_LEVEL);
       } else {
         redacted[key] = value;
       }
@@ -626,6 +493,9 @@ export class SecretScrubber {
    * (including blocklist logic). Additional keys provided at construction are
    * checked separately — they bypass the blocklist since they are explicitly
    * declared as sensitive by the consumer.
+   *
+   * This is the one decision for every key the scrubber meets: object keys,
+   * keys in text and URL query parameters.
    *
    * @param key - The key to check
    * @returns true if the key matches a sensitive pattern

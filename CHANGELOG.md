@@ -109,6 +109,17 @@ Nothing to change in your code, but you may notice these. The details are in the
 - **Prompts and resource reads appear in the request metrics** as `prompt:<name>` and `resource:<uri or template>`, and
   every capability's span carries the request and session id. A failed operation logs a caller's mistake as a warning and
   everything else as an error.
+- **Scrubbed text reads differently** (logs, tool-result text, text resources):
+  - an unquoted value runs to the end of the line, but stops before a following `key=` or `key: ` pair, so
+    `token=abc user=bob` keeps `user=bob`;
+  - after `:` the mask is quoted (`password: "**********"`), because YAML reads a bare `**********` as an alias; after
+    `=` it stays bare;
+  - a number under a sensitive key becomes `"**********"`, a container (`[…]`, `{…}`) one `"**********"`; `true`,
+    `false` and `null` stay, as they do in objects;
+  - `allowKeys` and `additionalKeys` apply to URL query parameters like everywhere else, and the value of a `dropKeys`
+    key is masked in text, where the field cannot be removed;
+  - `Bearer` and `Basic` credentials are recognised on one line only, and a token never starts with `=`, so a key named
+    `bearer` (`bearer = "…"` in TOML) is no longer mangled into an invalid document.
 
 ### Added
 
@@ -154,6 +165,8 @@ Nothing to change in your code, but you may notice these. The details are in the
 - **`TooManyAttemptsError`**: a hook throws it when the service that checks credentials refuses further attempts for
   now. The client gets `429` with `Retry-After` (`too_many_requests` at the token endpoint, also on refresh, where the
   refresh token stays usable; a message on the login page) instead of a server error.
+- **`SecretScrubber.scrub(text, collector?)`** reports what it masked, like `scrubObject` does; the `LiteralCollector`
+  type is exported from `/logger`, and a `Set<string>` still fits it.
 
 ### Security
 
@@ -250,6 +263,15 @@ Nothing to change in your code, but you may notice these. The details are in the
   block cut off before its END line, as in truncated output, is masked to the end. Certificates and public keys stay
   readable. The shape-based passes (JWT, Bearer, Basic, AWS, URL credentials) moved to `utils/scrubbing/value-shapes.ts`
   with them.
+- **Secrets are found however a text quotes or escapes them**: the text scrub was a set of regexes that only understood
+  unescaped, single-level text, and it judged keys differently from the object scrub. In the JSON rendering of a tool
+  result a quoted value (`POSTGRES_PASSWORD=\"…\"`), a key on a later line (`\nPASSWORD=…`) or a compose entry
+  (`KEY: \"…\"`) stayed readable, everywhere a value with an escaped quote (`"a\"b"`), backslash quotes (`\"…\"`) or
+  triple quotes, and lines 2+ of a multi-line dotenv value, the words after the first of an unquoted value, and keys such
+  as `apiKeyId` or `hotkey`. Text is now read by a scanner that knows quoting, escaping, YAML blocks and Markdown fences,
+  decodes every string literal and scrubs its content as a text of its own, and judges each key with the same
+  `isSensitiveKey` decision as object keys. A secret found inside a string value now reaches the collector too, so the
+  text rendered from the same data is purged of it. Re-scrubbing serialized JSON or TOML no longer breaks its escaping.
 
 ### Fixed
 
@@ -448,6 +470,9 @@ Nothing to change in your code, but you may notice these. The details are in the
   with `npm pack`. The HTTP and HTTPS servers share one `listen()`.
 - `HealthRouterOptions.sseEnabled` replaces `SseInfoProvider`, whose session count nothing read any more.
 - npm publishes by version only: 1.3.0 goes out under a helper tag that is removed afterwards, and `latest` stays at 1.2.0, so a consumer on `^1.2.0` keeps getting 1.2.0 until it moves to `~1.3.0` itself. Ask for the version you want (`mcp-server-framework@1.3.0`, or a range).
+- The scrubbing engine is split by job: `text-scan.ts` reads keys and values in text, `value-shapes.ts` masks what is
+  recognised by its shape, `literal-purge.ts` holds what was collected. `kvRegex`, the URL-parameter regex, the four
+  JSON regexes, `expandKey` and the patterns compiled per scrubber instance are gone.
 
 ### Dependencies
 

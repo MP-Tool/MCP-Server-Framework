@@ -57,7 +57,7 @@ export { configureLogger, getLoggerConfig } from "./logger.js";
 // =============================================================================
 
 export { SecretScrubber, createSecretScrubber, scrubByMimeType, REDACTED_VALUE } from "../utils/scrubbing/index.js";
-export type { SecretScrubberOptions, SecretScrubberConfig } from "../utils/scrubbing/index.js";
+export type { SecretScrubberOptions, SecretScrubberConfig, LiteralCollector } from "../utils/scrubbing/index.js";
 
 // =============================================================================
 // Audit Trail (level-independent JSONL sink — own data path, not the log pipeline)

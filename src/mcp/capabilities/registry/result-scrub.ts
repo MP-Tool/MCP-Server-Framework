@@ -28,7 +28,7 @@ import type { TaskStore } from "@modelcontextprotocol/sdk/experimental/tasks/int
 import type { CallToolResult, Result, Task } from "@modelcontextprotocol/sdk/types.js";
 import type { Logger } from "../../../logger/index.js";
 import { ScrubberError } from "../../../logger/core/index.js";
-import { SecretScrubber, REDACTED_VALUE } from "../../../utils/scrubbing/index.js";
+import { SecretScrubber, REDACTED_VALUE, LiteralSet } from "../../../utils/scrubbing/index.js";
 import type { SecretScrubberConfig } from "../../../utils/scrubbing/index.js";
 
 /**
@@ -38,8 +38,8 @@ import type { SecretScrubberConfig } from "../../../utils/scrubbing/index.js";
 export type ScrubToolResultsConfig = SecretScrubberConfig;
 
 /**
- * Purge known secret literals from text — values the object-level scrub
- * masked/dropped in `structuredContent`. Text content is RENDERED from the
+ * Purge known secret literals from text — values the scrub of `structuredContent`
+ * masked or dropped, by rule or by heuristic. Text content is RENDERED from the
  * same raw data before the boundary runs, so object rules (paths, sibling
  * flags, dropped fields) can only reach it via this literal replacement.
  * Longest-first so an overlapping shorter literal never splits a longer one.
@@ -47,8 +47,8 @@ export type ScrubToolResultsConfig = SecretScrubberConfig;
  * renderings escape newlines/quotes, so a multi-line value appears in text
  * as `line1\nline2`, not with real newlines.
  */
-function purgeLiterals(text: string, literals: ReadonlySet<string>, redactedValue: string): string {
-  if (literals.size === 0) return text;
+function purgeLiterals(text: string, literals: readonly string[], redactedValue: string): string {
+  if (literals.length === 0) return text;
   const forms = new Set<string>();
   for (const literal of literals) {
     forms.add(literal);
@@ -70,7 +70,7 @@ function purgeLiterals(text: string, literals: ReadonlySet<string>, redactedValu
 function scrubContentBlock(
   block: CallToolResult["content"][number],
   scrubber: SecretScrubber,
-  literals: ReadonlySet<string>,
+  literals: readonly string[],
 ): CallToolResult["content"][number] {
   const scrubText = (text: string): string => purgeLiterals(scrubber.scrub(text), literals, REDACTED_VALUE);
   switch (block.type) {
@@ -120,15 +120,16 @@ export function scrubCallToolResult(
     // Structured content first: the object-level scrub collects the concrete
     // values it masked/dropped, and the text blocks — rendered from the same
     // raw data in the handler — are purged of exactly those literals below.
-    const literals = new Set<string>();
+    const literals = new LiteralSet();
     const structuredContent =
       result.structuredContent !== undefined
         ? (scrubber.scrubStructured(result.structuredContent, literals) as Record<string, unknown>)
         : undefined;
+    const purgeable = literals.all();
     return {
       ...result,
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- defensive at the SDK result boundary; content may be absent at runtime.
-      content: (result.content ?? []).map((block) => scrubContentBlock(block, scrubber, literals)),
+      content: (result.content ?? []).map((block) => scrubContentBlock(block, scrubber, purgeable)),
       ...(structuredContent !== undefined && { structuredContent }),
     };
   } catch (error) {

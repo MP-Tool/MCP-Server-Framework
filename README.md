@@ -40,7 +40,7 @@ That said: this software is provided **as-is, without warranty of any kind**. Se
 - **OAuth 2.1 / OIDC** — On by default on HTTP. Sign-in through OIDC providers (Keycloak, Auth0, Okta, Entra ID), GitHub or Google, a login of your own, machine clients with `client_credentials`, or your own token verifier. The server issues its own tokens; provider tokens never reach clients.
 - **Scope-Based Access Control** — Permission guards (`requireAuth`, `requireScope`, `hasScope`) for fine-grained tool access.
 - **Security Middleware Stack** — Helmet headers, DNS rebinding protection, configurable rate limiting, protocol version validation, no compressed request bodies — all enabled by default for HTTP transports.
-- **Secret Scrubbing** — JWT, Bearer tokens, and API keys automatically redacted from logs. CWE-117 log injection guard strips ANSI escapes and neutralizes injection attempts.
+- **Secret Scrubbing** — secrets redacted from logs and tool output however the text quotes or escapes them: values of sensitive keys in `key=value`, YAML, JSON and URL form, plus JWTs, Bearer/Basic credentials, AWS keys, URL credentials and private keys. CWE-117 log injection guard strips ANSI escapes and neutralizes injection attempts.
 - **Tool-Result Redaction** — every tool result passes a central, fail-closed secret-scrub boundary before it reaches the client transcript (default ON, configurable via `scrubToolResults`).
 
 ### 🛠️ Developer Experience
@@ -454,7 +454,7 @@ Request → Trust Proxy → Access Log → Helmet → CORS → Content-Encoding 
 - **Rate Limiting**: Configurable window and max requests, with a stricter fixed limit on the OAuth endpoints
 - **Content-Encoding**: Compressed request bodies are refused with `415`, before any parser runs
 - **Trust Proxy**: Native Express trust-proxy support for reverse proxies (nginx, Traefik, Cloud LBs)
-- **Secret Scrubbing**: JWT, Bearer tokens, API keys automatically redacted from all log output
+- **Secret Scrubbing**: values of sensitive keys, JWTs, Bearer/Basic credentials, AWS keys, URL credentials and private keys redacted from all log output
 - **Log Injection Guard**: CWE-117 protection — ANSI escapes stripped, injection attempts neutralized
 
 ### Tool-Result Redaction
@@ -479,6 +479,12 @@ createServer({
 - `structuredContent` is scrubbed recursively; text content, embedded-resource text, and
   `resource_link` fields are scrubbed as text. Binary payloads (`image`/`audio` data, resource
   `blob`) pass through verbatim.
+- Text is read the way its formats are written: quoted and escaped values, triple quotes,
+  multi-line dotenv values, YAML blocks and Markdown fences. Every string literal is decoded and
+  scrubbed as a text of its own, so a secret is found however often it was escaped — inside a JSON
+  string inside a log line, for example. Keys are judged exactly like object keys (`allowKeys` and
+  `additionalKeys` included, also for URL query parameters). Masks keep documents valid: after `:`
+  the mask is quoted (`"**********"`), numbers become a quoted mask, booleans and null stay.
 - Domain rules are declared, not coded: `dropKeys` (remove a field entirely), `sensitivePaths`
   (mask innocuously-named keys in a secret context, e.g. `endpoint.params.url`), and
   `maskWhenSibling` (flag-driven masking, e.g. `is_secret` → `value`). Values masked in
