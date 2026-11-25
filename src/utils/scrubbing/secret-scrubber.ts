@@ -18,10 +18,11 @@
  */
 
 import { isSensitiveKey as baseSensitiveKeyCheck, isNumericMetadataKey } from "../sensitive-keys.js";
-import { scrubTomlContent } from "./scrub-toml.js";
+import { formatOfMimeType, parseDocument, serializeDocument } from "./documents.js";
+import type { ParsedDocument } from "./documents.js";
 import { REDACTED_VALUE, maskValueShapes } from "./value-shapes.js";
 import { scanText } from "./text-scan.js";
-import type { NestedHint } from "./text-scan.js";
+import type { DocumentFormat, NestedHint } from "./text-scan.js";
 import { MIN_COLLECT_LENGTH } from "./literal-purge.js";
 import type { LiteralCollector, LiteralOrigin } from "./literal-purge.js";
 
@@ -116,6 +117,25 @@ interface ScrubTraversalState {
   readonly memo: WeakMap<object, Map<string, unknown>>;
   /** Mask without changing a value's type; see {@link SecretScrubber.scrubStructured}. */
   readonly preserveTypes: boolean;
+  /** How many encodings the walked value sat inside: 0 for a value passed in, more for an embedded document. */
+  readonly depth: number;
+}
+
+/**
+ * Whether two parsed documents hold the same data. Parsed JSON and TOML are trees, never graphs,
+ * so a plain recursive comparison is linear in their size.
+ */
+function sameDocument(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a instanceof Date || b instanceof Date) {
+    return a instanceof Date && b instanceof Date && a.toISOString() === b.toISOString();
+  }
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const aEntries = Object.entries(a);
+  if (aEntries.length !== Object.keys(b).length) return false;
+  const bRecord = b as Record<string, unknown>;
+  return aEntries.every(([key, value]) => key in bRecord && sameDocument(value, bRecord[key]));
 }
 
 /**
@@ -200,10 +220,57 @@ export class SecretScrubber {
   }
 
   /**
-   * Scrub one string: its sensitive pairs first, then what is recognisable by
+   * Scrub text whose format is declared (a resource's MIME type), so a document without the usual
+   * signs — a TOML file without tables — is still scrubbed as a document.
+   *
+   * @internal Used by {@link scrubByMimeType} and the tool-result boundary.
+   */
+  public scrubDeclared(text: string, format: DocumentFormat | undefined, collector?: LiteralCollector): string {
+    return this.scrubString(text, 0, collector, { format, markerQuote: '"' });
+  }
+
+  /**
+   * Scrub one string. A JSON or TOML document is scrubbed as an object, so the declarative rules
+   * apply inside it; any other text gets its sensitive pairs masked, then what is recognisable by
    * shape. `depth` counts how many encodings the string sat inside.
    */
   private scrubString(text: string, depth: number, collector: LiteralCollector | undefined, hint: NestedHint): string {
+    if (depth < MAX_DECODE_DEPTH) {
+      const document = parseDocument(text, hint.format);
+      if (document !== undefined) {
+        const scrubbed = this.scrubDocument(text, document, depth, collector);
+        if (scrubbed !== undefined) return scrubbed;
+      }
+    }
+    return this.scrubText(text, depth, collector, hint);
+  }
+
+  /**
+   * Scrub a document as an object and write it back — only when that changed something, so a
+   * document without secrets keeps its formatting and comments. It still gets the text pass then,
+   * which finds what the object pass cannot see: a secret in a comment.
+   *
+   * @returns The scrubbed document, or `undefined` when it cannot be walked or written back (too
+   *   deep, not representable), in which case the caller scrubs it as text
+   */
+  private scrubDocument(
+    text: string,
+    document: ParsedDocument,
+    depth: number,
+    collector: LiteralCollector | undefined,
+  ): string | undefined {
+    try {
+      const state = { ancestors: new WeakSet(), memo: new WeakMap(), preserveTypes: false, depth: depth + 1 };
+      const scrubbed = this.scrubObjectRecursive(document.value, state, "", collector);
+      if (sameDocument(document.value, scrubbed)) return this.scrubText(text, depth, collector, TOP_LEVEL);
+      return serializeDocument(scrubbed, document.format, text);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Scrub one string as text: its sensitive pairs first, then what is recognisable by shape. */
+  private scrubText(text: string, depth: number, collector: LiteralCollector | undefined, hint: NestedHint): string {
     const report = (literal: string): void => this.report(literal, "masked", collector);
     const scanned = scanText(text, {
       isSecretKey: (key) => this.isSensitiveKey(key) || this.dropKeys.has(key.toLowerCase()),
@@ -234,7 +301,7 @@ export class SecretScrubber {
   public scrubObject(obj: unknown, collector?: LiteralCollector): unknown {
     return this.scrubObjectRecursive(
       obj,
-      { ancestors: new WeakSet(), memo: new WeakMap(), preserveTypes: false },
+      { ancestors: new WeakSet(), memo: new WeakMap(), preserveTypes: false, depth: 0 },
       "",
       collector,
     );
@@ -250,7 +317,7 @@ export class SecretScrubber {
   public scrubStructured(obj: unknown, collector?: LiteralCollector): unknown {
     return this.scrubObjectRecursive(
       obj,
-      { ancestors: new WeakSet(), memo: new WeakMap(), preserveTypes: true },
+      { ancestors: new WeakSet(), memo: new WeakMap(), preserveTypes: true, depth: 0 },
       "",
       collector,
     );
@@ -380,7 +447,7 @@ export class SecretScrubber {
     if (typeof obj !== "object" || obj === null) {
       // Scrub string values for embedded secrets (e.g., "token=abc123")
       if (typeof obj === "string") {
-        return this.scrubString(obj, 0, collector, TOP_LEVEL);
+        return this.scrubString(obj, state.depth, collector, TOP_LEVEL);
       }
       return obj;
     }
@@ -475,7 +542,7 @@ export class SecretScrubber {
       } else if (typeof value === "object") {
         redacted[key] = this.scrubObjectRecursive(value, state, childPath, collector);
       } else if (typeof value === "string") {
-        redacted[key] = this.scrubString(value, 0, collector, TOP_LEVEL);
+        redacted[key] = this.scrubString(value, state.depth, collector, TOP_LEVEL);
       } else {
         redacted[key] = value;
       }
@@ -544,27 +611,14 @@ export function createSecretScrubber(config: SecretScrubberConfig | undefined): 
  * Scrub string content by declared mimeType — shared by every registry that stores
  * content ahead of read time (dynamic and static resources).
  *
- * STRUCTURED formats are scrubbed AS OBJECTS (parse → `scrubObject` → re-serialize),
- * so declarative rules (`dropKeys`, `sensitivePaths`, `maskWhenSibling`) apply with
- * full structural fidelity — text regexes could never drop a nested field, and they
- * over-redact allowlisted keys whose NAME contains a sensitive fragment. Recognized
- * by mimeType substring: `json` and `toml`. Unparseable content, and every other
- * type, falls back to the text scrub.
- *
- * Registering structured content under `text/plain` therefore silently downgrades it
- * to regex redaction — declare the real type.
+ * A JSON or TOML document is scrubbed AS AN OBJECT (parse → scrub → re-serialize, the
+ * latter only when something changed), so declarative rules (`dropKeys`,
+ * `sensitivePaths`, `maskWhenSibling`) apply with full structural fidelity. That holds
+ * whatever type is declared: a document is recognised by its content (`{…}`/`[…]`, TOML
+ * table lines) as well. The declared type only matters for a document without those
+ * signs, such as a TOML file without tables (mimeType containing `toml`). Anything
+ * else is scrubbed as text.
  */
 export function scrubByMimeType(content: string, mimeType: string, scrubber: SecretScrubber): string {
-  const type = mimeType.toLowerCase();
-  if (type.includes("json")) {
-    try {
-      return JSON.stringify(scrubber.scrubObject(JSON.parse(content)), null, 2);
-    } catch {
-      // Declared JSON but doesn't parse — treat as text below.
-    }
-  }
-  if (type.includes("toml")) {
-    return scrubTomlContent(content, scrubber);
-  }
-  return scrubber.scrub(content);
+  return scrubber.scrubDeclared(content, formatOfMimeType(mimeType));
 }

@@ -120,6 +120,10 @@ Nothing to change in your code, but you may notice these. The details are in the
     key is masked in text, where the field cannot be removed;
   - `Bearer` and `Basic` credentials are recognised on one line only, and a token never starts with `=`, so a key named
     `bearer` (`bearer = "…"` in TOML) is no longer mangled into an invalid document.
+- **A scrubbed document is written back only when scrubbing changed it**: a JSON or TOML document without secrets keeps
+  its formatting and comments, also when declared as `application/json` or `application/toml`, which used to be
+  re-serialized every time. A changed JSON document keeps its indentation; a changed TOML document comes back in
+  smol-toml's normal form, without comments. A document is recognised whatever type is declared.
 
 ### Added
 
@@ -272,6 +276,12 @@ Nothing to change in your code, but you may notice these. The details are in the
   decodes every string literal and scrubs its content as a text of its own, and judges each key with the same
   `isSensitiveKey` decision as object keys. A secret found inside a string value now reaches the collector too, so the
   text rendered from the same data is purged of it. Re-scrubbing serialized JSON or TOML no longer breaks its escaping.
+- **Documents inside strings are scrubbed with the full policy**: a JSON or TOML document carried as a string — a sync's
+  `file_contents`, a resource registered as `text/plain`, a fenced block, a JSON string inside another — was scrubbed as
+  text, where `maskWhenSibling`, `sensitivePaths` and `dropKeys` cannot apply, so a secret variable's `value`
+  (`is_secret = true`) or an alerter's webhook URL stayed readable. Such a document is now recognised by its content
+  (`{…}`/`[…]`, TOML table lines), scrubbed as an object with the same policy, paths counted from the document's root,
+  and written back.
 
 ### Fixed
 
@@ -473,6 +483,8 @@ Nothing to change in your code, but you may notice these. The details are in the
 - The scrubbing engine is split by job: `text-scan.ts` reads keys and values in text, `value-shapes.ts` masks what is
   recognised by its shape, `literal-purge.ts` holds what was collected. `kvRegex`, the URL-parameter regex, the four
   JSON regexes, `expandKey` and the patterns compiled per scrubber instance are gone.
+- `scrub-toml.ts` gives way to `documents.ts`, format adapters that recognise, parse and write back JSON and TOML.
+  `scrubByMimeType`, string values in objects, decoded literals and fenced blocks all take the same path.
 
 ### Dependencies
 

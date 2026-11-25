@@ -496,11 +496,12 @@ createServer({
   stages instead: ephemeral resources are scrubbed on register in the `DynamicResourceRegistry`
   (same `scrub` option shape on `configureDynamicResourceRegistry`); static resources/templates
   are scrubbed on read (same scrubber as `scrubToolResults`, wired automatically).
-- **Declare the real mimeType for structured content.** Registry content whose mimeType contains
-  `json` or `toml` is parsed, scrubbed as an object and re-serialized, so the declarative rules
-  above apply with full structural fidelity. Everything else — including structured data labelled
-  `text/plain` — gets regex redaction only, which cannot drop a nested field and which
-  over-redacts allowlisted keys.
+- **Documents are scrubbed as documents, wherever they sit.** A JSON or TOML document inside a
+  string — a resource body, a config file kept in a field, a fenced block, a JSON string inside
+  another — is recognised by its content (`{…}`/`[…]`, TOML table lines), scrubbed as an object so
+  the declarative rules above apply inside it, and written back only when something changed (JSON
+  keeps its indentation, TOML is normalized). Declaring the mimeType (`json`, `toml`) still matters
+  for a document without these signs, such as a TOML file without tables.
 - `resolveScrubConfig(base?)` layers the `MCP_SCRUB_ENABLED` / `MCP_SCRUB_ADDITIONAL_KEYS` /
   `MCP_SCRUB_ALLOW_KEYS` env vars onto a programmatic `base` (env wins on the master switch;
   key lists are unioned) — pass its result to both `scrubToolResults` and
