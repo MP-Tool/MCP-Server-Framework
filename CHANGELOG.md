@@ -454,6 +454,10 @@ Nothing to change in your code, but you may notice these. The details are in the
 - **A task tool can return what its store holds**: `getTaskResult: async (_args, ctx) => ctx.taskStore.getTaskResult(ctx.taskId)`,
   as the documentation showed, did not compile, because the SDK types stored results as a generic `Result`. The handler
   context now carries a `TaskToolStore` that holds tool results; `storeTaskResult()` takes a `CallToolResult`.
+- **Log lines keep the paths, endpoints and reasons they report**: lines are scrubbed whole, and some put a secret word
+  right before `:` or `=`, so the scrubber masked the TLS file paths (`Reading TLS credentials: cert=…, key=…`), the
+  OIDC endpoints (`authorization=… token=…`) and the progress token (`token=…`). They are worded without that now.
+  `AuthenticationError.invalidToken(reason)` reads `Invalid access token (<reason>)`, so a logged reason stays readable.
 
 ### Internal
 

@@ -27,7 +27,7 @@ const logger = baseLogger.child({ component: "progress" });
 const LogMessages = {
   NO_TOKEN: "Progress reporter not created: no progressToken in request _meta",
   RATE_LIMITED: "Progress notification skipped: rate-limited (min interval %dms)",
-  SENT: "Progress notification sent: token=%s progress=%d/%s",
+  SENT: "Progress notification sent (progress token %s): %d/%s",
   SEND_FAILED: "Progress notification failed (best-effort, ignored): %s",
 } as const;
 

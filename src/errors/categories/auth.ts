@@ -44,7 +44,7 @@ export class AuthenticationError extends AppError {
 
   /** Token is invalid or malformed */
   static invalidToken(reason?: string): AuthenticationError {
-    const message = reason ? `Invalid access token: ${reason}` : "Invalid access token";
+    const message = reason ? `Invalid access token (${reason})` : "Invalid access token";
     return new AuthenticationError(message, {
       recoveryHint: "Provide a valid Bearer token in the Authorization header",
     });

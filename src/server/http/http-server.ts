@@ -52,7 +52,7 @@ const logger = baseLogger.child({
 
 /** @internal Log messages for HTTP/HTTPS server lifecycle */
 const LogMessages = {
-  TLS_READING_CREDENTIALS: "Reading TLS credentials: cert=%s, key=%s, ca=%s",
+  TLS_READING_CREDENTIALS: "Reading TLS files: certificate %s, private key %s, CA %s",
   HTTP_LISTENING: "HTTP server listening on http://%s:%d",
   HTTPS_LISTENING: "HTTPS server listening on https://%s:%d",
   PORT_IN_USE: "Port %s is already in use — server cannot start",

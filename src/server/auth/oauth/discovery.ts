@@ -34,7 +34,7 @@ const LogMessages = {
   FETCHING: "Fetching OIDC discovery from %s",
   CACHED: "Using cached OIDC discovery for %s (age: %ds)",
   REFRESHING: "Refreshing expired OIDC discovery for %s (age: %ds, ttl: %ds)",
-  FETCHED: "OIDC discovery fetched: authorization=%s token=%s userinfo=%s",
+  FETCHED: "OIDC discovery fetched: authorization endpoint %s, token endpoint %s, userinfo endpoint %s",
   MISSING_FIELDS: "OIDC discovery at %s missing required fields: %s",
   FETCH_FAILED: "OIDC discovery fetch failed for %s: %s",
   ISSUER_MISMATCH: "OIDC discovery issuer mismatch: expected %s, got %s",
