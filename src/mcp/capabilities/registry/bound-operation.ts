@@ -73,7 +73,9 @@ export function runBoundOperation<T>(operation: BoundOperation<T>): Promise<T> {
 /**
  * Logs a failed operation: a mistake of the caller is a warning, everything else an error.
  *
- * @param message - Format string with `%s` for the subject, followed by the error
+ * @param message - Format string with `%s` for the subject, followed by the error. Log lines are
+ *   scrubbed whole, so the subject must not stand right before a `:` — the scrubber would read it
+ *   as a key and mask the error of a tool named like `delete_api_key`.
  * @param subject - What failed, e.g. the tool's name
  */
 export function logOperationFailure(logger: Logger, message: string, subject: string, error: unknown): void {
@@ -100,7 +102,7 @@ export function safeComplete(
       const { values } = await complete(argName, value);
       return scrubber === undefined ? values : scrubTexts(values, scrubber);
     } catch (error) {
-      logger.warn("Completion callback failed for '%s': %s", argName, errorMessage(error));
+      logger.warn("Completion callback for '%s' failed: %s", argName, errorMessage(error));
       return [];
     }
   };

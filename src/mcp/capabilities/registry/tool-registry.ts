@@ -46,7 +46,7 @@ const SdkBindingMessages = {
   TOOL_EXECUTING: "Tool [%s] executing",
   TOOL_COMPLETED: "Tool [%s] completed in %dms",
   TOOL_CANCELLED: "Tool [%s] cancelled",
-  TOOL_ERROR: "Error executing %s:",
+  TOOL_ERROR: "Tool [%s] failed:",
   REQUEST_CANCELLED_BEFORE: "Request was cancelled before execution",
   REQUEST_CANCELLED: "Request was cancelled",
 } as const;
@@ -364,10 +364,14 @@ export class ToolRegistry extends BaseRegistry<ToolDefinition> implements ToolPr
     if (error instanceof McpError) {
       return scrubThrownError(error, resultScrubber);
     }
-    // Thrown protocol errors bypass the result-scrub boundary — scrub the
-    // wrapped message too, since upstream errors can embed API responses.
-    const wrapped = `Error executing ${tool.name}: ${errorMessage(error)}`;
-    return new McpError(ErrorCode.InternalError, resultScrubber ? resultScrubber.scrub(wrapped) : wrapped);
+    // Thrown errors bypass the result-scrub boundary, and upstream errors can embed API responses.
+    // Only the message is scrubbed: the frame is not data, and scrubbed with it, it would put the
+    // tool name where the scrubber reads a key — `delete_api_key: …` would mask the whole message.
+    const message = errorMessage(error);
+    return new McpError(
+      ErrorCode.InternalError,
+      `Error executing ${tool.name}: ${resultScrubber ? resultScrubber.scrub(message) : message}`,
+    );
   }
 
   /**

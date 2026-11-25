@@ -394,6 +394,11 @@ Nothing to change in your code, but you may notice these. The details are in the
   oldest events, and a client that resumes from one of those gets no replay.
 - **The event store's `maxBytes` holds when every new stream is the largest**: the trim stopped at the stream holding
   only the new event, without looking at the others.
+- **A failure keeps its reason when the name of what failed holds a secret word**: a tool's error reached the client as
+  `Error executing <tool>: <message>`, scrubbed as one text, so for a tool such as `delete_api_key` the scrubber read the
+  name as a key and masked the reason. Only the message is scrubbed now. The log lines of a failed tool, prompt or
+  completion read `Tool [<name>] failed: …`, `Prompt <name> failed: …` and
+  `Completion callback for '<argument>' failed: …`, so the name no longer stands where the scrubber reads a key.
 
 **Authorization server**
 

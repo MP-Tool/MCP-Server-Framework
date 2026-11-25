@@ -39,7 +39,7 @@ const SdkBindingMessages = {
   PROMPT_REGISTERED: "Registered prompt: %s",
   NO_PROMPTS: "No prompts to register",
   PROMPT_GETTING: "Getting prompt: %s with args %j",
-  PROMPT_ERROR: "Error generating prompt %s:",
+  PROMPT_ERROR: "Prompt %s failed:",
 } as const;
 
 // ============================================================================
