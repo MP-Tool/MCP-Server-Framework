@@ -608,11 +608,12 @@ export class Logger implements LoggerInterface {
   }
 
   /**
-   * Apply injection guard and secret scrubbing to formatted log output.
+   * Scrub secrets from formatted log output, then apply the injection guard. In this order the
+   * scrubber sees the text's real lines — once the guard has escaped the line breaks, a value would
+   * run on to the end of the whole message — and the guard still has the last word on what is written.
    */
   private sanitizeOutput(formatted: string): string {
-    const sanitized = this.resources.injectionGuard.sanitize(formatted);
-    return this.resources.secretScrubber.scrub(sanitized);
+    return this.resources.injectionGuard.sanitize(this.resources.secretScrubber.scrub(formatted));
   }
 
   /**

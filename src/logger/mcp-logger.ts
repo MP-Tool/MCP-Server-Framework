@@ -218,10 +218,10 @@ export class McpNotificationLogger {
       return;
     }
 
-    // Format message with optional data, sanitize, and scrub secrets
+    // Format the message with optional data, scrub secrets while its lines are still lines, then
+    // neutralize it for the wire.
     const formattedMessage = this.formatMessage(message, data);
-    const sanitized = this.injectionGuard.sanitize(formattedMessage);
-    const safeMessage = this.secretScrubber.scrub(sanitized);
+    const safeMessage = this.injectionGuard.sanitize(this.secretScrubber.scrub(formattedMessage));
 
     // Send to all registered handlers in parallel
     const sendPromises = Array.from(this.handlers).map((handler) => this.sendToHandler(handler, level, safeMessage));
@@ -317,8 +317,7 @@ export class McpNotificationLogger {
       }
 
       const mcpLevel = LOG_LEVEL_MAP[level];
-      const sanitized = this.injectionGuard.sanitize(message);
-      const safeMessage = activeScrubber.scrub(sanitized);
+      const safeMessage = this.injectionGuard.sanitize(activeScrubber.scrub(message));
 
       handler.sendLogNotification(mcpLevel, safeMessage).catch(() => {
         // Silently ignore errors (client may have disconnected)

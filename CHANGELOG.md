@@ -293,6 +293,11 @@ Nothing to change in your code, but you may notice these. The details are in the
   and reports what it masked, then every part is purged of all of it — strings in `structuredContent`, text blocks,
   embedded resources, `resource_link` names and descriptions — raw and JSON-escaped up to three levels. Each scrub call
   is consistent within itself too: `password=S … connected with S` masks both.
+- **Log lines are scrubbed while their lines are still lines**: the injection guard escaped every line break first, so
+  the scrubber saw a message as one long line — a masked value ran on to the end of the whole message and took the
+  following lines with it, and a YAML block in a message was not recognised as one. The scrubber now runs first, on
+  the file and console output, the message sent to the client, and log notifications; the guard still escapes what is
+  written, so one call stays one line.
 
 ### Fixed
 
