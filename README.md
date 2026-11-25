@@ -367,10 +367,10 @@ any number as tables:
 | `LOG_TIMESTAMP` | `timestamp` | `false` | Timestamps in text output |
 | `LOG_COMPONENT` | `component` | `false` | Component names in text output |
 | `LOG_DIR` | `log_dir` | — | Directory for log files; without it, no files |
-| `LOG_AUDIT_FILE` | `audit_file` | — | Audit log (JSON Lines), never deleted by the framework |
+| `LOG_AUDIT_FILE` | `audit_file` | — | Audit log (JSON Lines): one file the framework never rotates or deletes |
 | `LOG_AUDIT_TOOL_IO` | `audit_tool_io` | `summary` | Audit depth per tool call (scrubbed): `off`, `summary` or `full` |
-| `LOG_MAX_FILE_SIZE` | `max_file_size` | `10mb` | Size before a log file rotates |
-| `LOG_MAX_FILES` | `max_files` | `3` | Rotated log files to keep |
+| `LOG_MAX_FILE_SIZE` | `max_file_size` | `10mb` | Size before a log file rotates (not the audit log) |
+| `LOG_MAX_FILES` | `max_files` | `3` | Rotated log files to keep (not the audit log) |
 | `LOG_RETENTION_DAYS` | `retention_days` | `0` | Delete log files older than this; `0` keeps them |
 
 | Environment variable | `[telemetry]` key | Default | Description |

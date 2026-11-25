@@ -88,8 +88,9 @@ Nothing to change in your code, but you may notice these. The details are in the
   ignored with a logged error. This catches a copy of the old README example, whose `[session] timeout_ms` never existed,
   and a foreign file with a `[security]` section, such as Hugo's `config.toml` in the working directory. Move such a file,
   or point `MCP_CONFIG_FILE_PATH` at the right one.
-- **The audit log is never deleted**: it grows until you remove old files yourself. `LOG_MAX_FILES` no longer applies to
-  it.
+- **The audit log stays in one file**: the framework no longer rotates or deletes it, so `LOG_MAX_FILE_SIZE` and
+  `LOG_MAX_FILES` apply to the application logs only. It grows until you rotate it yourself, for example with
+  logrotate: a file moved aside or deleted is recreated with the next record.
 - **`/ready` no longer reports session counts**; the status code and `status` text are unchanged.
 - **Masked numbers in `structuredContent` become `0`**, instead of breaking the output schema with a string.
 - **Duplicate primitives stop the build**: `build()` throws and names them. It used to warn, and every `initialize`
@@ -250,8 +251,9 @@ Nothing to change in your code, but you may notice these. The details are in the
   body caused a `500`. Invalid messages now get `400`.
 - **The audit log no longer loses records**: rotation deleted the oldest file after `LOG_MAX_FILES`, so a loop of rejected
   requests could push real records out; rotation and crashes dropped buffered lines; one write error silenced auditing
-  until restart; an unserializable detail lost the whole record. Now writes are synchronous, rotated files are named by
-  timestamp and never deleted, a write failure sends records to stderr and retries, and only the detail is lost.
+  until restart; an unserializable detail lost the whole record. Now writes are synchronous, the trail stays in one
+  file the framework never rotates or deletes and reopens when it was moved or deleted, a write failure sends records
+  to stderr and retries, and only the detail is lost.
 - **Denied calls leave an audit record**: a scope denial reached neither the handler nor the `tool.call` record, so the
   audit trail showed no attempt at all. Tools, task tools, resources and prompts now write `permission.denied` with actor,
   target and missing scopes.

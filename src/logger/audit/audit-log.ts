@@ -4,7 +4,7 @@
  *
  * Audit entries are emitted as one JSON object per line (JSON Lines / NDJSON), which is
  * append-only and trivially machine-parseable for SIEM ingestion. The sink is on by
- * default; the composition root passes the resolved destination and size limit via
+ * default; the composition root passes the resolved destination via
  * {@link initializeAuditLog} — this module reads no configuration itself, keeping the
  * logger building block free of a config dependency.
  *
@@ -13,17 +13,19 @@
  * must never be filtered out. Its contract is that no record gets lost:
  *
  * - Writes are synchronous, so a record is with the OS when {@link logAuditEvent} returns;
- *   there is no buffer for a crash or a rotation to drop.
- * - Rotated files get a timestamped name and are never deleted (`LOG_MAX_FILES` applies to
- *   the application logs only). Removing old audit files is the operator's decision. A flood
- *   of audited events therefore costs disk space, not records.
+ *   there is no buffer for a crash to drop.
+ * - The trail is one file, never rotated or deleted here (`LOG_MAX_FILE_SIZE` and
+ *   `LOG_MAX_FILES` apply to the application logs only). How long to keep records is the
+ *   operator's decision. A flood of audited events therefore costs disk space, not records.
+ * - A file moved aside (logrotate) or deleted is recreated with the next record, so the trail
+ *   never continues in a file nobody looks at.
  * - A failing file never disables the trail: the record goes to stderr and the next event
  *   tries the file again.
  *
  * @module logger/audit/audit-log
  */
 
-import { closeSync, existsSync, fstatSync, mkdirSync, openSync, renameSync, writeSync } from "node:fs";
+import { closeSync, fstatSync, mkdirSync, openSync, statSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { logger as baseLogger } from "../logger.js";
 import { authIdentityKey, authUsername } from "../../utils/auth-identity.js";
@@ -100,14 +102,6 @@ export interface AuditEvent {
 export interface AuditLogOptions {
   /** Destination file. See {@link resolveAuditFilePath} for the standard resolution. */
   readonly filePath: string;
-  /** Rotate when the file exceeds this size in bytes (default: 10 MiB). */
-  readonly maxSizeBytes?: number | undefined;
-}
-
-/** {@link AuditLogOptions} with all defaults applied. */
-interface ResolvedAuditLogOptions {
-  readonly filePath: string;
-  readonly maxSizeBytes: number;
 }
 
 // ============================================================================
@@ -132,23 +126,19 @@ export function resolveAuditFilePath(logDir?: string, auditFile?: string): strin
 // Sink
 // ============================================================================
 
-const DEFAULT_MAX_SIZE_BYTES = 10 * 1024 * 1024;
-
 /** Marks a record on stderr, where it shares the stream with other output. */
 const STDERR_PREFIX = "[audit] ";
 
 /** Open file descriptor, or `null` while closed; every event retries a closed file. */
 let fd: number | null = null;
-let bytesWritten = 0;
-let sinkOptions: ResolvedAuditLogOptions | undefined;
+let sinkOptions: AuditLogOptions | undefined;
 /** Whether the file is currently failing, so an outage is logged once, not per record. */
 let failing = false;
-let rotationFailing = false;
 let announcedPath: string | undefined;
 
-/** Effective options: explicit init wins; otherwise the documented defaults. */
-function resolveOptions(): ResolvedAuditLogOptions {
-  return sinkOptions ?? { filePath: resolveAuditFilePath(), maxSizeBytes: DEFAULT_MAX_SIZE_BYTES };
+/** Effective options: explicit init wins; otherwise the documented default. */
+function resolveOptions(): AuditLogOptions {
+  return sinkOptions ?? { filePath: resolveAuditFilePath() };
 }
 
 function noteFailure(err: unknown): void {
@@ -176,7 +166,6 @@ function ensureOpen(): number | null {
     mkdirSync(dirname(filePath), { recursive: true });
     // eslint-disable-next-line security/detect-non-literal-fs-filename -- path from trusted server config
     fd = openSync(filePath, "a");
-    bytesWritten = fstatSync(fd).size;
   } catch (err) {
     closeFile();
     noteFailure(err);
@@ -192,43 +181,28 @@ function ensureOpen(): number | null {
   return fd;
 }
 
-/** A name no rotated file has yet: `audit.log.20261102T101530Z`, then `-1`, `-2`, ... */
-function rotatedPath(filePath: string): string {
-  const stamp = new Date().toISOString().replace(/[-:]|\.\d+/g, "");
-  let candidate = `${filePath}.${stamp}`;
-  // eslint-disable-next-line security/detect-non-literal-fs-filename -- rotation of the trusted audit path
-  for (let n = 1; existsSync(candidate); n++) candidate = `${filePath}.${stamp}-${n}`;
-  return candidate;
-}
-
 /**
- * Move the full file aside under a new name. If that fails the current file simply keeps growing:
- * an oversized file is a smaller problem than a lost record.
+ * Whether the open file is still the one at the configured path. An operator may move the file
+ * aside (logrotate) or delete it to free space; the open descriptor would go on writing where
+ * nobody looks.
  */
-function rotate(): void {
-  const { filePath } = resolveOptions();
-  closeFile();
+function isAtPath(target: number): boolean {
   try {
-    // eslint-disable-next-line security/detect-non-literal-fs-filename -- rotation of the trusted audit path
-    renameSync(filePath, rotatedPath(filePath));
-    rotationFailing = false;
-  } catch (err) {
-    if (!rotationFailing) {
-      rotationFailing = true;
-      logger.warn(
-        "Audit log rotation failed — current file keeps growing: %s",
-        err instanceof Error ? err.message : err,
-      );
-    }
+    const open = fstatSync(target);
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- path from trusted server config
+    const atPath = statSync(resolveOptions().filePath);
+    return open.ino === atPath.ino && open.dev === atPath.dev;
+  } catch {
+    return false;
   }
 }
 
 /**
- * Eagerly opens the audit-log file with the given destination and size limit.
+ * Eagerly opens the audit-log file at the given destination.
  *
  * `logAuditEvent()` opens the file on first use regardless — calling this is not required
- * for correctness (defaults: `<cwd>/logs/audit.log`, 10 MiB). It exists so the composition
- * root can inject the config-resolved path/limit and so the audit file is created (and its
+ * for correctness (default: `<cwd>/logs/audit.log`). It exists so the composition
+ * root can inject the config-resolved path and so the audit file is created (and its
  * path logged) as soon as the server starts — otherwise the file only appears after the
  * first audited event, which reads as "audit logging isn't working" during a quick smoke test.
  *
@@ -238,10 +212,7 @@ function rotate(): void {
 export function initializeAuditLog(options?: AuditLogOptions): void {
   if (options) {
     if (sinkOptions?.filePath !== options.filePath) closeFile();
-    sinkOptions = {
-      filePath: options.filePath,
-      maxSizeBytes: options.maxSizeBytes ?? DEFAULT_MAX_SIZE_BYTES,
-    };
+    sinkOptions = { filePath: options.filePath };
   }
   ensureOpen();
 }
@@ -276,10 +247,12 @@ export function logAuditEvent(event: AuditEvent): void {
   const line = serialize(event);
   const data = Buffer.from(line);
 
-  if (ensureOpen() !== null && bytesWritten > 0 && bytesWritten + data.length > resolveOptions().maxSizeBytes) {
-    rotate();
+  let target = ensureOpen();
+  if (target !== null && !isAtPath(target)) {
+    closeFile();
+    logger.info("Audit log file was moved or deleted, continuing in a new one: %s", resolveOptions().filePath);
+    target = ensureOpen();
   }
-  const target = ensureOpen();
   if (target === null) {
     writeToStderr(line);
     return;
@@ -289,7 +262,6 @@ export function logAuditEvent(event: AuditEvent): void {
     for (let offset = 0; offset < data.length;) {
       offset += writeSync(target, data, offset);
     }
-    bytesWritten += data.length;
   } catch (err) {
     noteFailure(err);
     closeFile();
@@ -304,8 +276,6 @@ export function logAuditEvent(event: AuditEvent): void {
 export function resetAuditLog(): void {
   closeFile();
   sinkOptions = undefined;
-  bytesWritten = 0;
   failing = false;
-  rotationFailing = false;
   announcedPath = undefined;
 }
