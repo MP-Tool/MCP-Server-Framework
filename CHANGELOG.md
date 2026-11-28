@@ -524,17 +524,19 @@ Nothing to change in your code, but you may notice these. The details are in the
 
 ### Dependencies
 
-- Security updates: `proxy-addr` 2.0.8 (critical), `body-parser` 2.4.0, `qs` 6.17.1, `fast-uri` 3.1.9, `hono` 4.13.14,
-  `@hono/node-server` 2.1.5, `ip-address` 10.7.5, `@grpc/grpc-js` 1.14.7; dev: `vite`, `vitest`, `markdown-it`,
+- Security updates: `proxy-addr` 2.0.8 (critical), `body-parser` 2.4.0, `qs` 6.17.1, `fast-uri` 3.1.9, `hono` 4.13.23,
+  `@hono/node-server` 2.1.11, `ip-address` 10.7.5, `@grpc/grpc-js` 1.14.7; dev: `vite`, `vitest`, `markdown-it`,
   `source-map-js`, `brace-expansion`.
 - In-range refresh: `express` 5.3.0, `helmet` 8.3.0, `express-rate-limit` 8.7.2, `jose` 6.2.14, `yaml` 2.9.1, `eslint`
   10.14.0
   and plugins, `typedoc` 0.28.20, `prettier` 3.9.10.
 - Still open: dev-only `minimatch` < 11.0.1, through `typedoc` and `typescript-eslint`. `npm audit --omit=dev` is clean.
 - OpenTelemetry on one release line: `sdk-node` was on 0.221 and the exporters and instrumentations on 0.219, which
-  installed
-  a second copy of `core`, `resources` and the exporters. All are now pinned to 0.221.0 / 2.10.0: `sdk-node` pins its own
-  dependencies exactly, so any range lets a second copy back in, and its types then no longer fit.
+  installed a second copy of `core`, `resources` and the exporters. All are now pinned to 0.222.0 / 2.11.0
+  (`instrumentation-express` 0.70.0): `sdk-node` pins its own dependencies exactly, so any range lets a second copy back
+  in, and its types then no longer fit. 0.222.0 also masks secret query parameters on incoming spans
+  (GHSA-3v2p-hm54-8qcq): with telemetry on, the query string of a request to the server reached the tracing backend
+  as it was, signatures included.
 - `@types/express` is a regular dependency: the public `.d.ts` files import `express`, so a consumer without it and with
   `skipLibCheck: false` got `TS7016` errors.
 - Dev: `fast-check` 4.11.0, for property-based tests of the secret scrubber.

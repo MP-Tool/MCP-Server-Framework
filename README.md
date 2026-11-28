@@ -650,14 +650,14 @@ option sets the signals, the timeout, and whether a shutdown that takes too long
 
 | Technology | Version | Purpose |
 |------------|---------|---------|
-| `@opentelemetry/sdk-node` | 0.221.0 | OTEL SDK orchestration |
+| `@opentelemetry/sdk-node` | 0.222.0 | OTEL SDK orchestration |
 | `@opentelemetry/api` | ^1.9.0 | Tracing API, span context |
-| `@opentelemetry/sdk-metrics` | 2.10.0 | Metrics collection & export |
-| `@opentelemetry/instrumentation-http` | 0.221.0 | Automatic HTTP span instrumentation |
-| `@opentelemetry/instrumentation-express` | 0.69.0 | Automatic Express route instrumentation |
-| `@opentelemetry/exporter-prometheus` | 0.221.0 | Prometheus `/metrics` endpoint |
-| `@opentelemetry/exporter-trace-otlp-http` | 0.221.0 | OTLP trace export (Jaeger, Grafana, etc.) |
-| `@opentelemetry/exporter-metrics-otlp-http` | 0.221.0 | OTLP metric export |
+| `@opentelemetry/sdk-metrics` | 2.11.0 | Metrics collection & export |
+| `@opentelemetry/instrumentation-http` | 0.222.0 | Automatic HTTP span instrumentation |
+| `@opentelemetry/instrumentation-express` | 0.70.0 | Automatic Express route instrumentation |
+| `@opentelemetry/exporter-prometheus` | 0.222.0 | Prometheus `/metrics` endpoint |
+| `@opentelemetry/exporter-trace-otlp-http` | 0.222.0 | OTLP trace export (Jaeger, Grafana, etc.) |
+| `@opentelemetry/exporter-metrics-otlp-http` | 0.222.0 | OTLP metric export |
 
 ### Configuration & Utilities
 
