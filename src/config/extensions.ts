@@ -72,6 +72,9 @@ const registeredSections = new Map<string, RegisteredSection>();
 /** Reserved section names derived from the framework config file schema */
 const RESERVED_SECTIONS = new Set(Object.keys(CONFIG_FILE_SECTIONS));
 
+/** Environment variables consumers read themselves (see {@link registerEnvVariables}). */
+const registeredEnvVariables = new Set<string>();
+
 /**
  * Make a plain object schema strict. Recognized through its definition, because `instanceof` fails
  * when the consumer has its own copy of zod. `catchall` is what `z.strictObject()`, `z.looseObject()`
@@ -141,6 +144,42 @@ export function registerConfigSection(name: string, schema: ZodType, options: Co
     protective: options.protective === true,
     data: undefined,
   });
+}
+
+/**
+ * Name the environment variables the consumer reads itself, so that they count as known.
+ *
+ * At start-up the framework reports every `MCP_*` variable it does not know, with the closest name
+ * it does know: a mistyped name otherwise does nothing, and nobody notices. A consumer whose own
+ * settings use the `MCP_` prefix names them here. Variables with other prefixes are not checked.
+ *
+ * Must be called **before** config initialization, like {@link registerConfigSection}.
+ *
+ * @param names - Variable names, exactly as they are spelled
+ * @throws {ConfigurationError} If config has already been initialized
+ *
+ * @example
+ * ```typescript
+ * registerEnvVariables(["MCP_MYAPP_TIMEOUT", "MCP_MYAPP_MODE"]);
+ * ```
+ */
+export function registerEnvVariables(names: Iterable<string>): void {
+  if (isConfigInitialized()) {
+    throw ConfigurationError.invalid(
+      "Cannot register environment variables: config has already been initialized. " +
+        "Call registerEnvVariables() before the first getFrameworkConfig() call.",
+    );
+  }
+  for (const name of names) registeredEnvVariables.add(name);
+}
+
+/**
+ * The environment variables consumers registered.
+ *
+ * @internal
+ */
+export function getRegisteredEnvVariables(): ReadonlySet<string> {
+  return registeredEnvVariables;
 }
 
 /**

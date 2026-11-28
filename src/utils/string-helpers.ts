@@ -431,6 +431,23 @@ export function escapeRegex(str: string): string {
 }
 
 /**
+ * Levenshtein distance: the fewest single-character insertions, deletions and substitutions that
+ * turn `a` into `b`. For short strings such as setting names; it takes `a.length × b.length` steps.
+ */
+export function editDistance(a: string, b: string): number {
+  let previous = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j++) {
+      const substitution = (previous[j - 1] ?? 0) + (a[i - 1] === b[j - 1] ? 0 : 1);
+      current[j] = Math.min((previous[j] ?? 0) + 1, (current[j - 1] ?? 0) + 1, substitution);
+    }
+    previous = current;
+  }
+  return previous[b.length] ?? 0;
+}
+
+/**
  * Escapes HTML special characters to prevent XSS when embedding text in HTML.
  * Covers the five characters that can break out of HTML attribute and text contexts.
  */

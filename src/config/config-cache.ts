@@ -36,6 +36,7 @@ import {
 import { clearRegisteredSectionData } from "./extensions.js";
 import { markConfigInitialized } from "./init-state.js";
 import { addStartupWarning } from "./startup-messages.js";
+import { reportUnknownVariables } from "./unknown-variables.js";
 import { ConfigurationError } from "../errors/categories/validation.js";
 import { setErrorNodeEnv } from "../errors/core/base.js";
 import { errorMessage } from "../utils/error-helpers.js";
@@ -245,13 +246,16 @@ export function readEnvironment(fileValues: Readonly<Record<string, string>> = {
  * string → boolean) happens exactly once, on the final merged source.
  */
 function initializeConfig(): FrameworkEnvConfig {
-  // Step 1: Try loading a config file
+  // Step 1: Name the variables nothing reads, before a start that fails on another setting ends
+  reportUnknownVariables(readEnvironment());
+
+  // Step 2: Try loading a config file
   const fileResult = loadConfigFile();
   if (fileResult) {
     logger.debug(LogMessages.CONFIG_FILE_DETECTED, fileResult.sourcePath, fileResult.format);
   }
 
-  // Step 2: Merge .env, the config file and the environment, and parse them
+  // Step 3: Merge .env, the config file and the environment, and parse them
   const { config, file } = parseSources(fileResult);
 
   // Retain the parsed [auth] section (nested providers can't live in flat config).

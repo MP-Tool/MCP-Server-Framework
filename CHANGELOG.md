@@ -83,6 +83,9 @@ Nothing to change in your code, but you may notice these. The details are in the
 
 - **Booleans are strict**: anything but `true/false/1/0/yes/no/on/off` in the environment is a startup error, and an empty
   value means unset.
+- **Unknown `MCP_*` variables are named at start-up**, from the environment and from `.env`, as a warning with the
+  closest known name (`MCP_PROT` → `MCP_PORT`): a mistyped name did nothing, and nobody noticed. Only the name is logged,
+  never the value; the start goes on.
 - **Config files are strict**: an unknown section or key at any depth makes a file invalid. An invalid file set via
   `MCP_CONFIG_FILE_PATH`, or a discovered one with a protective part (`[auth]`, `[security]`, the audit trail, or a
   consumer section registered as protective), stops the start; other discovered ones are ignored with a logged error. This catches a copy of the old README example, whose `[session] timeout_ms` never existed,
@@ -164,6 +167,7 @@ Nothing to change in your code, but you may notice these. The details are in the
   provider
   from the environment (`MCP_AUTH_OIDC_*`, `MCP_AUTH_SERVICE_CLIENT_*`) or `[auth]`.
 - `caseInsensitiveEnum` for a consumer's own settings with fixed options.
+- **`registerEnvVariables(names)`**: a consumer names its own `MCP_*` variables, so the start-up check knows them.
 - **`readEnvironment(fileValues?)`**: the variables the framework reads its settings from, merged in its order — `.env`,
   then the given config-file values, then the environment — with empty values unset. A consumer parses its own settings
   from it, so they work from `.env` like the framework's: one that read only `process.env` ignored them there without a

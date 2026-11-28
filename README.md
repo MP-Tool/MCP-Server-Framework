@@ -269,6 +269,11 @@ const env = readEnvironment(file?.timeout ? { MYAPP_TIMEOUT: file.timeout } : {}
 const timeout = env["MYAPP_TIMEOUT"] ?? "30s"; // .env < config file < environment
 ```
 
+At start-up, every `MCP_*` variable the server does not know is reported as a warning, with the closest
+name it does know: a mistyped name would otherwise do nothing, unnoticed. Only the name is logged, never the
+value. A server whose own settings use the `MCP_` prefix names them with `registerEnvVariables()` before
+the config is read.
+
 ### Config file
 
 The first of `config.toml`, `config.yaml`, `config.yml`, `config.json` in the working directory is
