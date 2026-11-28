@@ -201,9 +201,34 @@ export function applyConfigOverrides(overrides: Partial<FrameworkEnvConfig>): vo
 // Initialization
 // ============================================================================
 
-/** Copy of an env record without its blank values. */
-function omitEmptyValues(source: Record<string, string | undefined>): Record<string, string | undefined> {
-  return Object.fromEntries(Object.entries(source).filter(([, value]) => value?.trim() !== ""));
+/** Copy of an env record without its unset and blank values. */
+function definedValues(source: Readonly<Record<string, string | undefined>>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(source).filter(
+      (entry): entry is [string, string] => entry[1] !== undefined && entry[1].trim() !== "",
+    ),
+  );
+}
+
+/** The `.env` file in the working directory, read once (see {@link loadDotenvFile}). */
+let dotenvValues: Record<string, string> | undefined;
+
+/**
+ * The variables the framework reads its settings from, merged in its order of precedence: the
+ * `.env` file in the working directory (lowest), then `fileValues`, then the process environment
+ * (highest). An empty value in `.env` or the environment counts as unset — compose writes `${VAR}`
+ * as "" when `VAR` is unset —, so it neither shadows a lower source nor fails a setting.
+ *
+ * For a consumer's own settings, so that they come from the same places as the framework's:
+ * `fileValues` is its config-file section, mapped to variable names. Without this, a consumer
+ * that reads only `process.env` silently ignores its settings in `.env`.
+ *
+ * @param fileValues - Config-file values by variable name
+ * @returns The merged variables
+ */
+export function readEnvironment(fileValues: Readonly<Record<string, string>> = {}): Readonly<Record<string, string>> {
+  dotenvValues ??= loadDotenvFile();
+  return { ...definedValues(dotenvValues), ...fileValues, ...definedValues(process.env) };
 }
 
 /**
@@ -220,17 +245,14 @@ function omitEmptyValues(source: Record<string, string | undefined>): Record<str
  * string → boolean) happens exactly once, on the final merged source.
  */
 function initializeConfig(): FrameworkEnvConfig {
-  // Step 1: Read .env file into a plain object (no process.env mutation)
-  const dotenvValues = loadDotenvFile();
-
-  // Step 2: Try loading a config file
+  // Step 1: Try loading a config file
   const fileResult = loadConfigFile();
   if (fileResult) {
     logger.debug(LogMessages.CONFIG_FILE_DETECTED, fileResult.sourcePath, fileResult.format);
   }
 
-  // Step 3: Merge and parse all sources
-  const { config, file } = parseSources(dotenvValues, fileResult);
+  // Step 2: Merge .env, the config file and the environment, and parse them
+  const { config, file } = parseSources(fileResult);
 
   // Retain the parsed [auth] section (nested providers can't live in flat config).
   rawAuthConfig = file?.rawAuth;
@@ -249,17 +271,17 @@ function initializeConfig(): FrameworkEnvConfig {
  * Parse the merged sources. A file passed its own checks here, but can still be invalid
  * together with the environment. A discardable one must not stop the start then either.
  */
-function parseSources(
-  dotenvValues: Record<string, string>,
-  fileResult: ConfigFileResult | undefined,
-): { config: FrameworkEnvConfig; file: ConfigFileResult | undefined } {
+function parseSources(fileResult: ConfigFileResult | undefined): {
+  config: FrameworkEnvConfig;
+  file: ConfigFileResult | undefined;
+} {
   try {
-    return { config: parseMergedSources(dotenvValues, fileResult), file: fileResult };
+    return { config: parseMergedSources(fileResult), file: fileResult };
   } catch (error) {
     if (!fileResult?.discardable) throw error;
 
     // Without the file first: an invalid environment has to fail as itself, not as the file.
-    const config = parseMergedSources(dotenvValues, undefined);
+    const config = parseMergedSources(undefined);
     clearRegisteredSectionData();
     reportIgnoredConfigFile(
       fileResult.sourcePath,
@@ -269,18 +291,12 @@ function parseSources(
   }
 }
 
-function parseMergedSources(
-  dotenvValues: Record<string, string>,
-  fileResult: ConfigFileResult | undefined,
-): FrameworkEnvConfig {
+function parseMergedSources(fileResult: ConfigFileResult | undefined): FrameworkEnvConfig {
   // Merged env source in 12-Factor priority order: .env (lowest) → config file → process.env (highest)
   const fileEnvKeys = fileResult ? mapConfigToEnvKeys(fileResult.overrides) : {};
-  // An empty value means unset (compose writes `${VAR}` as "" when VAR is unset), so it must not
-  // shadow the file or fail a `.min(1)` setting.
-  const envSource = { ...omitEmptyValues(dotenvValues), ...fileEnvKeys, ...omitEmptyValues(process.env) };
 
   // Parse merged source through Zod schema (single pass)
-  const config = parseFrameworkEnv(envSource);
+  const config = parseFrameworkEnv(readEnvironment(fileEnvKeys));
 
   // Validate cross-field constraints
   if (fileResult) {

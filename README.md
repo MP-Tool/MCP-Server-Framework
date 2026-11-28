@@ -258,6 +258,17 @@ Booleans accept `true/false/1/0/yes/no/on/off`; anything else is a configuration
 value counts as unset. Settings with fixed options accept them in any case. Durations read like
 `15m` or `1.5h`, byte sizes like `10mb`.
 
+A server's own settings come from the same places when it parses them from `readEnvironment()`, with its
+config-file section mapped to variable names as the argument:
+
+```typescript
+import { readEnvironment, getAppConfig } from "mcp-server-framework";
+
+const file = getAppConfig<{ timeout?: string }>("myapp");
+const env = readEnvironment(file?.timeout ? { MYAPP_TIMEOUT: file.timeout } : {});
+const timeout = env["MYAPP_TIMEOUT"] ?? "30s"; // .env < config file < environment
+```
+
 ### Config file
 
 The first of `config.toml`, `config.yaml`, `config.yml`, `config.json` in the working directory is

@@ -164,6 +164,10 @@ Nothing to change in your code, but you may notice these. The details are in the
   provider
   from the environment (`MCP_AUTH_OIDC_*`, `MCP_AUTH_SERVICE_CLIENT_*`) or `[auth]`.
 - `caseInsensitiveEnum` for a consumer's own settings with fixed options.
+- **`readEnvironment(fileValues?)`**: the variables the framework reads its settings from, merged in its order — `.env`,
+  then the given config-file values, then the environment — with empty values unset. A consumer parses its own settings
+  from it, so they work from `.env` like the framework's: one that read only `process.env` ignored them there without a
+  word.
 - **Protective consumer sections**: `registerConfigSection(name, schema, { protective: true })` marks a section that
   limits what the server offers, allows or reveals, such as a tool allowlist. A discovered config file that sets it and is
   invalid stops the start, like one with `[auth]`, instead of being ignored.
