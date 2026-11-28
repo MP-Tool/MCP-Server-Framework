@@ -167,6 +167,9 @@ Nothing to change in your code, but you may notice these. The details are in the
 - **Protective consumer sections**: `registerConfigSection(name, schema, { protective: true })` marks a section that
   limits what the server offers, allows or reveals, such as a tool allowlist. A discovered config file that sets it and is
   invalid stops the start, like one with `[auth]`, instead of being ignored.
+- **`MCP_CONFIG_DISCOVERY=false`** stops the search for a config file in the working directory, for a server that an
+  agent or a gateway starts in its own directory, where its own `config.yaml` lies (MP-Tool/komodo-mcp-server#191).
+  `MCP_CONFIG_FILE_PATH` still applies. Read strictly like every switch; unset or empty means on.
 - **`FRAMEWORK_VERSION`**: the framework's own version, for a server that reports what it runs on (a health check, diagnostics).
 - **Sign-in hooks learn who is asking**: `localLogin.verify`, `clientCredentials.authenticate` (`request.caller`), a
   request authenticator's `authenticate`, `upstreamLogin.resolve` and `RevalidatePrincipal` receive a `CallerInfo` with

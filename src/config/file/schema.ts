@@ -61,6 +61,16 @@ export const DISCOVERY_FILENAMES = ["config.toml", "config.yaml", "config.yml", 
 export const CONFIG_FILE_ENV_VAR = "MCP_CONFIG_FILE_PATH" as const;
 
 /**
+ * Environment variable that switches auto-discovery off (`false`, `0`, `no`, `off`).
+ *
+ * For a server that is started in someone else's directory — by an agent or a gateway, whose own
+ * `config.yaml` lies there. `MCP_CONFIG_FILE_PATH` still applies. Unset or empty means on.
+ *
+ * Like {@link CONFIG_FILE_ENV_VAR}, a meta-config variable and NOT part of `FrameworkEnvConfig`.
+ */
+export const CONFIG_DISCOVERY_ENV_VAR = "MCP_CONFIG_DISCOVERY" as const;
+
+/**
  * Maps file extensions to their format.
  *
  * Frozen at runtime to prevent

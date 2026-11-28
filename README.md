@@ -262,7 +262,8 @@ value counts as unset. Settings with fixed options accept them in any case. Dura
 
 The first of `config.toml`, `config.yaml`, `config.yml`, `config.json` in the working directory is
 used, or the file `MCP_CONFIG_FILE_PATH` names. Sections and keys are strict: a typo makes the file
-invalid.
+invalid. `MCP_CONFIG_DISCOVERY=false` stops the search in the working directory, for a server that an
+agent or a gateway starts in its own directory; `MCP_CONFIG_FILE_PATH` still applies.
 
 ```toml
 [transport]
@@ -285,7 +286,7 @@ format = "json"
 |------|---------|---------|
 | Named by `MCP_CONFIG_FILE_PATH` | Warning | The start aborts |
 | Found in the working directory, with a protective part | — | The start aborts |
-| Found in the working directory, otherwise | — | Ignored with a warning: it may belong to something else |
+| Found in the working directory, otherwise | — | Ignored with an error in the log: it may belong to something else |
 
 Protective parts limit what the server offers, allows or records: `[auth]`, `[security]`, `[logging]` `audit_file` and
 `audit_tool_io`, and every section registered with `{ protective: true }`. Ignoring a file that sets one could quietly

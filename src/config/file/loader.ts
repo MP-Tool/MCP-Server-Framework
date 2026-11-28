@@ -37,12 +37,14 @@ import {
   configFileSchema,
   CONFIG_FILE_SECTIONS,
   mapConfigToOverrides,
+  CONFIG_DISCOVERY_ENV_VAR,
   CONFIG_FILE_ENV_VAR,
   DISCOVERY_FILENAMES,
   EXTENSION_FORMAT_MAP,
 } from "./schema.js";
 import type { ConfigFileData, ConfigFileFormat, ConfigFileResult } from "./schema.js";
 import { errorMessage } from "../../utils/error-helpers.js";
+import { lookupEnvBoolean } from "../../utils/env-helpers.js";
 import { escapeRegex } from "../../utils/string-helpers.js";
 
 // ============================================================================
@@ -103,7 +105,8 @@ export function reportIgnoredConfigFile(filePath: string, findings: readonly str
   addStartupError(
     `[config] Ignoring auto-discovered config file ${filePath}, starting with environment variables and ` +
       `defaults only. It is invalid, or not meant for this server. To use a config file on purpose, set ` +
-      `${CONFIG_FILE_ENV_VAR}; an invalid file then stops the start.`,
+      `${CONFIG_FILE_ENV_VAR}; an invalid file then stops the start. To stop looking for one, set ` +
+      `${CONFIG_DISCOVERY_ENV_VAR}=false.`,
   );
   for (const finding of findings) {
     addStartupError(`[config] ${filePath}: ${finding}`);
@@ -259,16 +262,36 @@ function describeParseFailure(error: unknown): string {
  *
  * Resolution order:
  * 1. `MCP_CONFIG_FILE_PATH` env var — explicit path (must exist, must be supported format)
- * 2. Auto-discovery in `process.cwd()` — first match from {@link DISCOVERY_FILENAMES}
+ * 2. Auto-discovery in `process.cwd()` — first match from {@link DISCOVERY_FILENAMES}, unless
+ *    `MCP_CONFIG_DISCOVERY` switches it off
  *
  * @returns Absolute path to the config file and how it was found, or `undefined` if none found
- * @throws {ConfigurationError} If the explicit path has an unsupported extension
+ * @throws {ConfigurationError} If the explicit path has an unsupported extension, or
+ *   `MCP_CONFIG_DISCOVERY` is no yes/no value
  */
 function discoverConfigFile(): { readonly path: string; readonly discovered: boolean } | undefined {
   const explicitPath = process.env[CONFIG_FILE_ENV_VAR];
-  const path = explicitPath ? resolveExplicitPath(explicitPath) : autoDiscover();
+  if (explicitPath) {
+    const path = resolveExplicitPath(explicitPath);
+    return path === undefined ? undefined : { path, discovered: false };
+  }
+  if (!discoveryEnabled()) return undefined;
+  const path = autoDiscover();
+  return path === undefined ? undefined : { path, discovered: true };
+}
 
-  return path === undefined ? undefined : { path, discovered: !explicitPath };
+/**
+ * Whether to look for a config file in the working directory: on unless `MCP_CONFIG_DISCOVERY` says
+ * no. Read strictly like every switch, so a typo stops the start instead of being taken as either.
+ */
+function discoveryEnabled(): boolean {
+  const raw = process.env[CONFIG_DISCOVERY_ENV_VAR];
+  if (raw === undefined || raw.trim() === "") return true;
+  const enabled = lookupEnvBoolean(raw);
+  if (enabled === undefined) {
+    throw ConfigurationError.invalidEnvVar(CONFIG_DISCOVERY_ENV_VAR, "expected true/false, 1/0, yes/no or on/off");
+  }
+  return enabled;
 }
 
 /**

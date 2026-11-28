@@ -340,7 +340,8 @@ export class ConfigurationError extends AppError {
         findings,
         recoveryHint: discovered
           ? `Fix the listed problems. The file sets ${what}, so the server does not start without it. ` +
-            "If it is not meant for this server, move it or point MCP_CONFIG_FILE_PATH at the right file."
+            "If it is not meant for this server, move it, point MCP_CONFIG_FILE_PATH at the right file, " +
+            "or set MCP_CONFIG_DISCOVERY=false to start without looking for one."
           : "Fix the listed problems, or unset MCP_CONFIG_FILE_PATH to start without this file.",
       },
     );
