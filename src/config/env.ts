@@ -487,10 +487,12 @@ export const frameworkEnvSchema = z
     MCP_MAX_SSE_SESSIONS: z.coerce.number().int().min(1).optional(),
 
     /**
-     * Idle time after which a session with no request open is closed (default: 30m).
-     * `0` disables idle expiry, for clients that only POST and cannot re-initialise cheaply.
+     * Idle time after which a session with no request open is closed (default: 30m, at least 1m).
+     * Expiry is what clears sessions whose client left without `DELETE`, so it cannot be switched off.
      */
-    MCP_SESSION_TIMEOUT: durationSchema("30m").pipe(z.number().int().min(0)),
+    MCP_SESSION_TIMEOUT: durationSchema("30m").pipe(
+      z.number().int().min(60_000, "must be at least one minute; give a unit, such as 30m or 24h"),
+    ),
 
     // ==========================================================================
     // Logging Configuration

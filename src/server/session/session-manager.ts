@@ -35,7 +35,7 @@ import { errorMessage } from "../../utils/error-helpers.js";
  * Configuration for session management.
  */
 export interface SessionConfig {
-  /** Session idle timeout in milliseconds, `0` disables idle expiry (default: 30 minutes) */
+  /** Session timeout in milliseconds (default: 30 minutes) */
   readonly timeoutMs: number;
 
   /** Cleanup interval in milliseconds (default: 60 seconds) */

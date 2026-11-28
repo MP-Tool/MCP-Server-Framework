@@ -323,7 +323,7 @@ Own sections are added with `registerConfigSection()`.
 | `MCP_MAX_SESSIONS_PER_PRINCIPAL` | `max_sessions_per_principal` | `50` | Concurrent sessions of one authenticated principal; over it, `429` |
 | `MCP_MAX_STREAMABLE_HTTP_SESSIONS` | `max_streamable_http_sessions` | *(`MCP_MAX_SESSIONS`)* | Concurrent Streamable HTTP sessions |
 | `MCP_MAX_SSE_SESSIONS` | `max_sse_sessions` | `50` | Concurrent legacy SSE sessions, at most `MCP_MAX_SESSIONS` |
-| `MCP_SESSION_TIMEOUT` | `session_timeout` | `30m` | Close a session after this long with no request open; `0` disables idle expiry |
+| `MCP_SESSION_TIMEOUT` | `session_timeout` | `30m` | Close a session after this long with no request open; at least `1m` |
 
 | Environment variable | `[auth]` key | Default | Description |
 |----------------------|--------------|---------|-------------|

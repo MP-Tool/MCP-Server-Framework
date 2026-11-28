@@ -30,7 +30,7 @@ export type CloseSessionCallback = (sessionId: string, reason: SessionCloseReaso
  * Configuration for the session housekeeper.
  */
 export interface HousekeeperConfig {
-  /** Session idle timeout in milliseconds (0 = sessions never expire) */
+  /** Session timeout in milliseconds (default: 30 minutes) */
   readonly timeoutMs: number;
 
   /** Cleanup interval in milliseconds (0 = disabled) */
@@ -66,8 +66,7 @@ const logger = baseLogger.child({ component: LOG_COMPONENT });
  * The timer is configured at construction and uses `.unref()` to
  * not prevent Node.js process exit.
  *
- * For stdio mode, pass `cleanupIntervalMs: 0` to disable it. With `timeoutMs: 0` there is
- * nothing to expire, so no timer is started either.
+ * For stdio mode, pass `cleanupIntervalMs: 0` to disable it.
  *
  * @example
  * ```typescript
@@ -126,12 +125,11 @@ export class SessionHousekeeper {
   /**
    * Starts the cleanup interval timer.
    *
-   * Only started when the interval and the timeout are both > 0, which allows stdio mode and
-   * `MCP_SESSION_TIMEOUT=0` to skip it.
+   * Only started when the interval is > 0, which allows stdio mode to skip it.
    * The timer uses .unref() to not prevent Node.js process exit.
    */
   private startTimers(): void {
-    if (this.config.cleanupIntervalMs > 0 && this.config.timeoutMs > 0) {
+    if (this.config.cleanupIntervalMs > 0) {
       this.cleanupInterval = setInterval(() => {
         void this.runCleanupCycle();
       }, this.config.cleanupIntervalMs);

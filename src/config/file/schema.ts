@@ -173,8 +173,11 @@ const sessionSection = z
     max_sessions_per_principal: z.number().int().min(1),
     /** Maximum concurrent SSE sessions */
     max_sse_sessions: z.number().int().min(1),
-    /** Idle timeout (ms or duration string), `0` disables idle expiry */
-    session_timeout: z.union([z.number().int().min(0), z.string().regex(DURATION_REGEX)]),
+    /** Idle timeout as duration ('30m', '24h') or milliseconds, at least one minute. Env: MCP_SESSION_TIMEOUT */
+    session_timeout: z.union([
+      z.number().int().min(60_000, "must be at least one minute; give a unit, such as 30m or 24h"),
+      z.string().regex(DURATION_REGEX),
+    ]),
   })
   .partial();
 

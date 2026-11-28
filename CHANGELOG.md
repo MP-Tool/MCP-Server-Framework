@@ -116,6 +116,8 @@ Nothing to change in your code, but you may notice these. The details are in the
   most
   this many concurrent sessions per authenticated principal, so no single caller can use up the global limit. Anonymous
   sessions are not counted.
+- **`MCP_SESSION_TIMEOUT`** (`[session] session_timeout`, `session.timeoutMs`): how long a session with no request open
+  stays before it is closed, as a duration such as `30m` or `24h`. Default `30m`, at least one minute.
 - **Token store**: server-issued opaque tokens, stored only as SHA-256 digests, bound to client and resource. Refresh
   tokens rotate on every use, and replaying a rotated one revokes the whole grant.
 - **DPoP** (RFC 9449): tokens bound to a key of the client, with single-use proofs and server nonces, verified by the auth
