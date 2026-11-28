@@ -291,15 +291,16 @@ Nothing to change in your code, but you may notice these. The details are in the
   block cut off before its END line, as in truncated output, is masked to the end. Certificates and public keys stay
   readable. The shape-based passes (JWT, Bearer, Basic, AWS, URL credentials) moved to `utils/scrubbing/value-shapes.ts`
   with them.
-- **Secrets are found however a text quotes or escapes them**: the text scrub was a set of regexes that only understood
-  unescaped, single-level text, and it judged keys differently from the object scrub. In the JSON rendering of a tool
-  result a quoted value (`POSTGRES_PASSWORD=\"…\"`), a key on a later line (`\nPASSWORD=…`) or a compose entry
-  (`KEY: \"…\"`) stayed readable, everywhere a value with an escaped quote (`"a\"b"`), backslash quotes (`\"…\"`) or
-  triple quotes, and lines 2+ of a multi-line dotenv value, the words after the first of an unquoted value, and keys such
-  as `apiKeyId` or `hotkey`. Text is now read by a scanner that knows quoting, escaping, YAML blocks and Markdown fences,
-  decodes every string literal and scrubs its content as a text of its own, and judges each key with the same
-  `isSensitiveKey` decision as object keys. A secret found inside a string value now reaches the collector too, so the
-  text rendered from the same data is purged of it. Re-scrubbing serialized JSON or TOML no longer breaks its escaping.
+- **Secrets are found however a text quotes or escapes them** (thanks to ka0n for the report): the text scrub was a set
+  of regexes that only understood unescaped, single-level text, and it judged keys differently from the object scrub. In
+  the JSON rendering of a tool result a quoted value (`POSTGRES_PASSWORD=\"…\"`), a key on a later line (`\nPASSWORD=…`)
+  or a compose entry (`KEY: \"…\"`) stayed readable, everywhere a value with an escaped quote (`"a\"b"`), backslash
+  quotes (`\"…\"`) or triple quotes, and lines 2+ of a multi-line dotenv value, the words after the first of an unquoted
+  value, and keys such as `apiKeyId` or `hotkey`. Text is now read by a scanner that knows quoting, escaping, YAML
+  blocks and Markdown fences, decodes every string literal and scrubs its content as a text of its own, and judges each
+  key with the same `isSensitiveKey` decision as object keys. A secret found inside a string value now reaches the
+  collector too, so the text rendered from the same data is purged of it. Re-scrubbing serialized JSON or TOML no longer
+  breaks its escaping.
 - **Documents inside strings are scrubbed with the full policy**: a JSON or TOML document carried as a string — a sync's
   `file_contents`, a resource registered as `text/plain`, a fenced block, a JSON string inside another — was scrubbed as
   text, where `maskWhenSibling`, `sensitivePaths` and `dropKeys` cannot apply, so a secret variable's `value`
