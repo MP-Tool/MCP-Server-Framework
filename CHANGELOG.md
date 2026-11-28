@@ -84,8 +84,8 @@ Nothing to change in your code, but you may notice these. The details are in the
 - **Booleans are strict**: anything but `true/false/1/0/yes/no/on/off` in the environment is a startup error, and an empty
   value means unset.
 - **Config files are strict**: an unknown section or key at any depth makes a file invalid. An invalid file set via
-  `MCP_CONFIG_FILE_PATH`, or a discovered one with `[auth]` or `[security]`, stops the start; other discovered ones are
-  ignored with a logged error. This catches a copy of the old README example, whose `[session] timeout_ms` never existed,
+  `MCP_CONFIG_FILE_PATH`, or a discovered one with a protective part (`[auth]`, `[security]`, the audit trail, or a
+  consumer section registered as protective), stops the start; other discovered ones are ignored with a logged error. This catches a copy of the old README example, whose `[session] timeout_ms` never existed,
   and a foreign file with a `[security]` section, such as Hugo's `config.toml` in the working directory. Move such a file,
   or point `MCP_CONFIG_FILE_PATH` at the right one.
 - **The audit log stays in one file**: the framework no longer rotates or deletes it, so `LOG_MAX_FILE_SIZE` and
@@ -164,6 +164,9 @@ Nothing to change in your code, but you may notice these. The details are in the
   provider
   from the environment (`MCP_AUTH_OIDC_*`, `MCP_AUTH_SERVICE_CLIENT_*`) or `[auth]`.
 - `caseInsensitiveEnum` for a consumer's own settings with fixed options.
+- **Protective consumer sections**: `registerConfigSection(name, schema, { protective: true })` marks a section that
+  limits what the server offers, allows or reveals, such as a tool allowlist. A discovered config file that sets it and is
+  invalid stops the start, like one with `[auth]`, instead of being ignored.
 - **`FRAMEWORK_VERSION`**: the framework's own version, for a server that reports what it runs on (a health check, diagnostics).
 - **Sign-in hooks learn who is asking**: `localLogin.verify`, `clientCredentials.authenticate` (`request.caller`), a
   request authenticator's `authenticate`, `upstreamLogin.resolve` and `RevalidatePrincipal` receive a `CallerInfo` with
@@ -215,9 +218,10 @@ Nothing to change in your code, but you may notice these. The details are in the
   (compose `${VAR}` with the variable unset) beat `[auth].enabled = true` and switched authentication off, and
   `MCP_SCRUB_ENABLED=1` switched scrubbing off. An empty value now means unset, and it no longer overrides the config file
   or fails a setting such as `LOG_DIR`.
-- **A discovered config file with `[auth]` or `[security]` stops the start when invalid**
-  (MP-Tool/komodo-mcp-server#191): discarding it could leave a server open because of a typo, as it then starts without
-  its auth settings.
+- **A discovered config file with a protective part stops the start when invalid**
+  (MP-Tool/komodo-mcp-server#191): `[auth]`, `[security]`, the audit trail (`[logging]` `audit_file`, `audit_tool_io`) and
+  consumer sections registered with `{ protective: true }`. Discarding such a file could leave a server open because of a
+  typo, as it then starts without its auth settings, or quietly stop its audit trail. The message names the part found.
 - **Task results are scrubbed**: the scrub sat in the tool's `getTaskResult`, which the SDK never calls; `tasks/result`
   and
   auto-polling read the task store directly, so secrets reached the client unredacted. The session now wraps the store and

@@ -10,8 +10,9 @@
  * A file that fails any of this is a config error and is never used in part: a file found
  * by auto-discovery may not be ours, so it is discarded with a
  * logged error and the server starts without it. A file named by `MCP_CONFIG_FILE_PATH` is
- * what the operator asked for, so it aborts the start. So does a discovered file that sets
- * `[auth]` or `[security]`: starting without those could leave the server unprotected.
+ * what the operator asked for, so it aborts the start. So does a discovered file that sets a
+ * protective part — `[auth]`, `[security]`, the audit trail or a consumer section registered as
+ * protective: starting without it could leave the server open, or quietly stop its audit trail.
  *
  * Returns `undefined` when no config file is found — this is the
  * normal case for servers that rely solely on environment variables.
@@ -26,7 +27,12 @@ import { parse as yamlParse } from "yaml";
 import { ConfigurationError } from "../../errors/categories/validation.js";
 import { formatZodIssues } from "../../utils/zod-helpers.js";
 import { addStartupError, addStartupWarning } from "../startup-messages.js";
-import { getRegisteredSectionNames, getRegisteredSectionSchema, setRegisteredSectionData } from "../extensions.js";
+import {
+  getProtectiveSectionNames,
+  getRegisteredSectionNames,
+  getRegisteredSectionSchema,
+  setRegisteredSectionData,
+} from "../extensions.js";
 import {
   configFileSchema,
   CONFIG_FILE_SECTIONS,
@@ -37,6 +43,7 @@ import {
 } from "./schema.js";
 import type { ConfigFileData, ConfigFileFormat, ConfigFileResult } from "./schema.js";
 import { errorMessage } from "../../utils/error-helpers.js";
+import { escapeRegex } from "../../utils/string-helpers.js";
 
 // ============================================================================
 // Loader (Public API)
@@ -63,10 +70,13 @@ export function loadConfigFile(): ConfigFileResult | undefined {
   }
 
   const validation = validateConfigFile(found.path);
-  const discardable = found.discovered && !validation.setsSecuritySections;
+  const discardable = found.discovered && validation.protects.length === 0;
   if ("findings" in validation) {
     if (!discardable) {
-      throw ConfigurationError.invalidFile(found.path, validation.findings, { discovered: found.discovered });
+      throw ConfigurationError.invalidFile(found.path, validation.findings, {
+        discovered: found.discovered,
+        protects: validation.protects,
+      });
     }
     reportIgnoredConfigFile(found.path, validation.findings);
     return undefined;
@@ -104,24 +114,66 @@ export function reportIgnoredConfigFile(filePath: string, findings: readonly str
 // Validation
 // ============================================================================
 
-/** Sections whose loss could leave a server unprotected. */
-const SECURITY_SECTIONS = ["auth", "security"];
+/** Framework sections whose loss could leave a server unprotected. */
+const PROTECTIVE_SECTIONS = ["auth", "security"];
+
+/** Framework keys whose loss would stop the audit trail without a word, by section. */
+const PROTECTIVE_KEYS: Readonly<Record<string, readonly string[]>> = { logging: ["audit_file", "audit_tool_io"] };
+
+/** All protective sections: the framework's and those consumers registered as protective. */
+function protectiveSections(): readonly string[] {
+  return [...PROTECTIVE_SECTIONS, ...getProtectiveSectionNames()];
+}
+
+/**
+ * The protective parts a parsed config file sets, the way an operator writes them: `[auth]`,
+ * `[logging] audit_file`. Only the top level counts for sections: a foreign file may well have
+ * an `auth` key somewhere inside its own settings.
+ */
+function protectivePartsOf(root: Readonly<Record<string, unknown>>): string[] {
+  const parts = protectiveSections()
+    .filter((section) => Object.hasOwn(root, section))
+    .map((section) => `[${section}]`);
+  for (const [section, keys] of Object.entries(PROTECTIVE_KEYS)) {
+    const table = root[section];
+    if (typeof table !== "object" || table === null) continue;
+    parts.push(...keys.filter((key) => Object.hasOwn(table, key)).map((key) => `[${section}] ${key}`));
+  }
+  return parts;
+}
 
 /**
  * The same question for a file that does not parse, so it can only be read as text: broad on
  * purpose, as a false match stops a start and a miss could leave a server open.
  */
-const SECURITY_SECTIONS_IN_TEXT = /^\s*\[?\s*(?:auth|security)\b|"(?:auth|security)"\s*:/m;
+function protectivePartsInText(content: string): string[] {
+  const mentions = (pattern: string): boolean => {
+    // eslint-disable-next-line security/detect-non-literal-regexp -- built from escaped names only
+    return new RegExp(pattern, "m").test(content);
+  };
+  const parts = protectiveSections()
+    .filter((section) => {
+      const name = escapeRegex(section);
+      return mentions(String.raw`^\s*\[?\s*${name}\b|"${name}"\s*:`);
+    })
+    .map((section) => `[${section}]`);
+  for (const [section, keys] of Object.entries(PROTECTIVE_KEYS)) {
+    const named = keys.filter((key) => mentions(String.raw`\b${escapeRegex(key)}\b`));
+    parts.push(...named.map((key) => `[${section}] ${key}`));
+  }
+  return parts;
+}
 
 /** A config file that failed its checks. */
 interface InvalidConfigFile {
   readonly findings: readonly string[];
-  readonly setsSecuritySections: boolean;
+  /** The protective parts it sets (see {@link protectivePartsOf}); empty if none */
+  readonly protects: readonly string[];
 }
 
 /** A config file that passed all checks. Nothing from it has been applied yet. */
 interface ValidatedConfigFile {
-  readonly setsSecuritySections: boolean;
+  readonly protects: readonly string[];
   readonly format: ConfigFileFormat;
   readonly data: ConfigFileData;
   readonly overrides: ConfigFileResult["overrides"];
@@ -137,18 +189,18 @@ function validateConfigFile(filePath: string): ValidatedConfigFile | InvalidConf
   try {
     content = readFileSafe(filePath);
   } catch (error) {
-    return { findings: [describeParseFailure(error)], setsSecuritySections: false };
+    return { findings: [describeParseFailure(error)], protects: [] };
   }
 
   let parsed: ReturnType<typeof parseConfigFile>;
   try {
     parsed = parseConfigFile(filePath, content);
   } catch (error) {
-    return { findings: [describeParseFailure(error)], setsSecuritySections: SECURITY_SECTIONS_IN_TEXT.test(content) };
+    return { findings: [describeParseFailure(error)], protects: protectivePartsInText(content) };
   }
 
   const root = parsed.data;
-  const setsSecuritySections = SECURITY_SECTIONS.some((section) => Object.hasOwn(root, section));
+  const protects = protectivePartsOf(root);
   const findings = findUnknownSections(root);
 
   const frameworkResult = configFileSchema.safeParse(parsed.data);
@@ -171,19 +223,19 @@ function validateConfigFile(filePath: string): ValidatedConfigFile | InvalidConf
   }
 
   if (!frameworkResult.success || findings.length > 0) {
-    return { findings, setsSecuritySections };
+    return { findings, protects };
   }
 
   try {
     return {
-      setsSecuritySections,
+      protects,
       format: parsed.format,
       data: frameworkResult.data,
       overrides: mapConfigToOverrides(frameworkResult.data),
       consumerSections,
     };
   } catch (error) {
-    return { findings: [errorMessage(error)], setsSecuritySections };
+    return { findings: [errorMessage(error)], protects };
   }
 }
 

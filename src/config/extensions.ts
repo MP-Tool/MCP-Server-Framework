@@ -42,8 +42,24 @@ import { CONFIG_FILE_SECTIONS } from "./file/schema.js";
 interface RegisteredSection {
   /** Zod schema for validation */
   readonly schema: ZodType;
+  /** Whether losing the section could lift a limit the server enforces (see {@link ConfigSectionOptions}) */
+  readonly protective: boolean;
   /** Parsed and validated data (set after config file loading) */
   data: unknown;
+}
+
+/** How the framework treats a registered config section. */
+export interface ConfigSectionOptions {
+  /**
+   * The section limits what the server offers, allows or reveals — a tool allowlist, extra
+   * redaction rules. A config file found in the working directory is normally ignored when it is
+   * invalid, because it may belong to another program. One that sets a protective section stops
+   * the start instead, as one with `[auth]` or `[security]` does: ignoring it would quietly lift
+   * the limit.
+   *
+   * @default false
+   */
+  readonly protective?: boolean | undefined;
 }
 
 // ============================================================================
@@ -86,6 +102,7 @@ function rejectUnknownKeys(schema: ZodType): ZodType {
  *
  * @param name - Section name as it appears in the config file (e.g., 'myapp')
  * @param schema - Zod schema to validate the section data
+ * @param options - Whether the section is protective; see {@link ConfigSectionOptions}
  * @throws {ConfigurationError} If the section name is reserved, already registered,
  *   or config has already been initialized
  *
@@ -95,9 +112,12 @@ function rejectUnknownKeys(schema: ZodType): ZodType {
  *   url: z.url(),
  *   api_key: z.string().optional(),
  * }));
+ *
+ * // A section that limits what the server offers:
+ * registerConfigSection('tools', z.object({ allowed: z.array(z.string()) }), { protective: true });
  * ```
  */
-export function registerConfigSection(name: string, schema: ZodType): void {
+export function registerConfigSection(name: string, schema: ZodType, options: ConfigSectionOptions = {}): void {
   const sectionName = name.toLowerCase();
 
   // Guard: Must be called before config initialization
@@ -116,7 +136,11 @@ export function registerConfigSection(name: string, schema: ZodType): void {
     throw ConfigurationError.invalid(`Config section '${sectionName}' is already registered`);
   }
 
-  registeredSections.set(sectionName, { schema: rejectUnknownKeys(schema), data: undefined });
+  registeredSections.set(sectionName, {
+    schema: rejectUnknownKeys(schema),
+    protective: options.protective === true,
+    data: undefined,
+  });
 }
 
 /**
@@ -162,6 +186,17 @@ export function getAppConfig<T = unknown>(name: string): T | undefined {
  */
 export function getRegisteredSectionNames(): ReadonlySet<string> {
   return new Set(registeredSections.keys());
+}
+
+/**
+ * Get the names of the registered sections that are protective.
+ *
+ * Used by the config file loader to decide whether an invalid discovered file may be ignored.
+ *
+ * @internal
+ */
+export function getProtectiveSectionNames(): readonly string[] {
+  return [...registeredSections].filter(([, section]) => section.protective).map(([name]) => name);
 }
 
 /**

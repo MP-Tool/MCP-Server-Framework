@@ -13,6 +13,8 @@
  * @module utils/sensitive-keys
  */
 
+import { escapeRegex } from "./string-helpers.js";
+
 // ============================================================================
 // Sensitive Key Lists
 // ============================================================================
@@ -125,11 +127,6 @@ const BLOCKLIST_PATTERNS = SENSITIVE_KEY_BLOCKLIST.map(
     // eslint-disable-next-line security/detect-non-literal-regexp -- see note above; escaped internal constant.
     new RegExp(`(?:^|[_\\-.\\s])${escapeRegex(word.toLowerCase())}(?:$|[_\\-.\\s])`, "i"),
 );
-
-/** Escape a string for literal use inside a RegExp. */
-function escapeRegex(str: string): string {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
 
 // ============================================================================
 // Public API

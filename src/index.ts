@@ -347,6 +347,7 @@ export type {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 export { getFrameworkConfig, registerConfigSection, getAppConfig } from "./config/index.js";
+export type { ConfigSectionOptions } from "./config/index.js";
 
 export type { FrameworkEnvConfig } from "./config/index.js";
 

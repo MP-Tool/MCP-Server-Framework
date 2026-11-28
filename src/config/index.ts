@@ -13,4 +13,4 @@
 
 export { type FrameworkEnvConfig } from "./env.js";
 export { getFrameworkConfig } from "./config-cache.js";
-export { registerConfigSection, getAppConfig } from "./extensions.js";
+export { registerConfigSection, getAppConfig, type ConfigSectionOptions } from "./extensions.js";

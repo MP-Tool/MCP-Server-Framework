@@ -316,23 +316,30 @@ export class ConfigurationError extends AppError {
 
   /**
    * Create a ConfigurationError for a config file that cannot be used and must not be skipped:
-   * one set via `MCP_CONFIG_FILE_PATH`, or a discovered one that sets `[auth]` or `[security]`.
+   * one set via `MCP_CONFIG_FILE_PATH`, or a discovered one that sets a protective part
+   * (`[auth]`, `[security]`, the audit trail, or a consumer section registered as protective).
    *
    * @param findings - Everything wrong with the file, one entry per problem
+   * @param options.discovered - Whether the file was found in the working directory
+   * @param options.protects - The protective parts a discovered file sets, as `[auth]` or `[logging] audit_file`
    */
   static invalidFile(
     filePath: string,
     findings: readonly string[],
-    { discovered }: { readonly discovered: boolean },
+    { discovered, protects = [] }: { readonly discovered: boolean; readonly protects?: readonly string[] },
   ): ConfigurationError {
     const source = discovered ? "found in the working directory" : "set via MCP_CONFIG_FILE_PATH";
+    const what =
+      protects.length > 0
+        ? new Intl.ListFormat("en", { type: "conjunction" }).format(protects)
+        : "settings that protect the server";
     return new ConfigurationError(
       ConfigurationError.listFindings(`Invalid config file '${filePath}' (${source})`, findings),
       {
         configKey: "MCP_CONFIG_FILE_PATH",
         findings,
         recoveryHint: discovered
-          ? "Fix the listed problems. The file sets [auth] or [security], so the server does not start without it. " +
+          ? `Fix the listed problems. The file sets ${what}, so the server does not start without it. ` +
             "If it is not meant for this server, move it or point MCP_CONFIG_FILE_PATH at the right file."
           : "Fix the listed problems, or unset MCP_CONFIG_FILE_PATH to start without this file.",
       },

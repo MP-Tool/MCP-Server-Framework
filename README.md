@@ -284,10 +284,15 @@ format = "json"
 | File | Missing | Invalid |
 |------|---------|---------|
 | Named by `MCP_CONFIG_FILE_PATH` | Warning | The start aborts |
-| Found in the working directory, with `[auth]` or `[security]` | — | The start aborts |
+| Found in the working directory, with a protective part | — | The start aborts |
 | Found in the working directory, otherwise | — | Ignored with a warning: it may belong to something else |
 
-Own sections are added with `registerConfigSection()`.
+Protective parts limit what the server offers, allows or records: `[auth]`, `[security]`, `[logging]` `audit_file` and
+`audit_tool_io`, and every section registered with `{ protective: true }`. Ignoring a file that sets one could quietly
+lift the limit, so the start aborts instead.
+
+Own sections are added with `registerConfigSection()`. Pass `{ protective: true }` for a section that limits what the
+server offers, such as a tool allowlist.
 
 ### Settings
 

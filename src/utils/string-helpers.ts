@@ -425,6 +425,11 @@ export function stripTrailingSlashes(str: string): string {
   return end === str.length ? str : str.slice(0, end);
 }
 
+/** Escape a string for literal use inside a RegExp. */
+export function escapeRegex(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 /**
  * Escapes HTML special characters to prevent XSS when embedding text in HTML.
  * Covers the five characters that can break out of HTML attribute and text contexts.

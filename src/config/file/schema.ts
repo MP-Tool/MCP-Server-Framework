@@ -86,7 +86,8 @@ export interface ConfigFileResult {
   readonly sourcePath: string;
   /**
    * The server may start without this file if it turns out invalid: it was found by auto-discovery
-   * rather than set via `MCP_CONFIG_FILE_PATH`, and sets neither `[auth]` nor `[security]`.
+   * rather than set via `MCP_CONFIG_FILE_PATH`, and sets no protective part (`[auth]`, `[security]`,
+   * the audit trail, or a consumer section registered as protective).
    */
   readonly discardable: boolean;
   /** Format of the loaded file */
