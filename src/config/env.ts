@@ -486,6 +486,12 @@ export const frameworkEnvSchema = z
     /** Maximum concurrent SSE sessions (default: 50, at most MCP_MAX_SESSIONS) */
     MCP_MAX_SSE_SESSIONS: z.coerce.number().int().min(1).optional(),
 
+    /**
+     * Idle time after which a session with no request open is closed (default: 30m).
+     * `0` disables idle expiry, for clients that only POST and cannot re-initialise cheaply.
+     */
+    MCP_SESSION_TIMEOUT: durationSchema("30m").pipe(z.number().int().min(0)),
+
     // ==========================================================================
     // Logging Configuration
     // ==========================================================================

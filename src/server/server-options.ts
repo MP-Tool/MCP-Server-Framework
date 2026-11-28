@@ -136,9 +136,9 @@ export interface SessionConfigOptions {
    * Sessions with no request open (no call running, no event stream) and no new request
    * for longer than this value are cleaned up by the
    * housekeeper. Lower values create "lightweight" sessions that free
-   * resources faster.
+   * resources faster. `0` disables idle expiry.
    *
-   * @default 1_800_000 (30 minutes)
+   * @default 1_800_000 (30 minutes, from MCP_SESSION_TIMEOUT)
    */
   readonly timeoutMs?: number;
 

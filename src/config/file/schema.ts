@@ -173,6 +173,8 @@ const sessionSection = z
     max_sessions_per_principal: z.number().int().min(1),
     /** Maximum concurrent SSE sessions */
     max_sse_sessions: z.number().int().min(1),
+    /** Idle timeout (ms or duration string), `0` disables idle expiry */
+    session_timeout: z.union([z.number().int().min(0), z.string().regex(DURATION_REGEX)]),
   })
   .partial();
 
@@ -414,6 +416,7 @@ const SESSION_OPTIONS: readonly OptionMapping<Section<"session">>[] = [
   { option: "max_sessions_per_principal", env: "MCP_MAX_SESSIONS_PER_PRINCIPAL" },
   { option: "max_streamable_http_sessions", env: "MCP_MAX_STREAMABLE_HTTP_SESSIONS" },
   { option: "max_sse_sessions", env: "MCP_MAX_SSE_SESSIONS" },
+  { option: "session_timeout", env: "MCP_SESSION_TIMEOUT", transform: durationMs },
 ];
 
 const LOGGING_OPTIONS: readonly OptionMapping<Section<"logging">>[] = [
