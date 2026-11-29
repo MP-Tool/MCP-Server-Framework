@@ -23,7 +23,7 @@ import type {
   SessionManager,
   TransportType,
 } from "../session/index.js";
-import { logSecurityEvent } from "../middleware/logging.js";
+import { logSecurityEvent, requestPathForLog } from "../middleware/logging.js";
 import type { Logger } from "../../logger/index.js";
 import { authIdentityKey } from "../../utils/auth-identity.js";
 import { errorMessage } from "../../utils/error-helpers.js";
@@ -160,7 +160,7 @@ export function findOwnSession(
   if (!isSessionPrincipal(session.auth, req)) {
     logSecurityEvent(LogMessages.FOREIGN_PRINCIPAL, {
       method: req.method,
-      path: req.path,
+      path: requestPathForLog(req),
       sessionId: truncateId(sessionId),
     });
     return undefined;

@@ -42,7 +42,7 @@ import {
 import { HttpStatus, JsonRpcErrorCode } from "../../errors/index.js";
 import { TransportErrorMessage } from "../../errors/core/messages.js";
 import { logger as baseLogger } from "../../logger/index.js";
-import { logSecurityEvent } from "./logging.js";
+import { logSecurityEvent, requestPathForLog } from "./logging.js";
 import { createCredentialGuard } from "./credential-guard.js";
 import { logAuditEvent } from "../../logger/audit/index.js";
 import { errorMessage } from "../../utils/error-helpers.js";
@@ -274,7 +274,11 @@ function buildChallenge(
 }
 
 function logAuthRejection(req: Request, status: number): void {
-  logSecurityEvent(`Auth rejected: ${status}`, { method: req.method, path: req.path, statusCode: status });
+  logSecurityEvent(`Auth rejected: ${status}`, {
+    method: req.method,
+    path: requestPathForLog(req),
+    statusCode: status,
+  });
 }
 
 // ============================================================================

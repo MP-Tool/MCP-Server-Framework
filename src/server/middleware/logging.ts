@@ -4,6 +4,7 @@
  * @module server/middleware/logging
  */
 
+import type { Request } from "express";
 import { logger as baseLogger } from "../../logger/index.js";
 import { logAuditEvent } from "../../logger/audit/index.js";
 import { TRANSPORT_LOG_COMPONENTS } from "../transport/constants.js";
@@ -38,6 +39,20 @@ const MAX_LOG_INPUT_LENGTH = 200;
 export function truncateForLog(input: string | undefined | null): string {
   if (!input) return "";
   return input.trim().slice(0, MAX_LOG_INPUT_LENGTH);
+}
+
+/**
+ * The path a request asked for, as the client sent it, for a log line or an audit record.
+ *
+ * `req.path` would not do: in a middleware or router mounted at a path (`app.use("/mcp", …)`),
+ * Express makes it relative to the mount point, so a request to `/mcp` reads `/`. The query string
+ * stays out, since OAuth flows carry `code` and `state` there, and the value is length-bounded
+ * like every other client-supplied one.
+ */
+export function requestPathForLog(req: Pick<Request, "originalUrl">): string {
+  const target = req.originalUrl;
+  const query = target.indexOf("?");
+  return truncateForLog(query === -1 ? target : target.slice(0, query));
 }
 
 /**

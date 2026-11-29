@@ -473,6 +473,10 @@ Nothing to change in your code, but you may notice these. The details are in the
 - **A task tool can return what its store holds**: `getTaskResult: async (_args, ctx) => ctx.taskStore.getTaskResult(ctx.taskId)`,
   as the documentation showed, did not compile, because the SDK types stored results as a generic `Result`. The handler
   context now carries a `TaskToolStore` that holds tool results; `storeTaskResult()` takes a `CallToolResult`.
+- **Security events name the path a request asked for**: the auth middleware and the Streamable HTTP router are mounted
+  at `/mcp`, where Express makes `req.path` relative to the mount point, so a refused request and a request for another
+  principal's session were logged and audited with `"path":"/"`. They record the requested path now, without its query
+  string.
 - **A custom CSP no longer warns that login submissions are unrestricted**: Helmet merges `MCP_HELMET_CSP` into its
   defaults, so `form-action 'self'` stays unless the policy names form-action itself, and the warning on every policy
   without it was wrong. Should Helmet's defaults ever lack form-action, the framework now adds it for a custom policy
