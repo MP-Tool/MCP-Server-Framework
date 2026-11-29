@@ -533,7 +533,9 @@ createServer({
   another — is recognised by its content (`{…}`/`[…]`, TOML table lines), scrubbed as an object so
   the declarative rules above apply inside it, and written back only when something changed (JSON
   keeps its indentation, TOML is normalized). Declaring the mimeType (`json`, `toml`) still matters
-  for a document without these signs, such as a TOML file without tables.
+  for a document without these signs, such as a TOML file without tables. A document that does not
+  parse is scrubbed as text, without those rules; `isStructuredDocument(text, mimeType)` (from
+  `/logger`) tells in advance, for a consumer that would rather withhold such a text.
 - `resolveScrubConfig(base?)` layers the `MCP_SCRUB_ENABLED` / `MCP_SCRUB_ADDITIONAL_KEYS` /
   `MCP_SCRUB_ALLOW_KEYS` env vars onto a programmatic `base` (env wins on the master switch;
   key lists are unioned) — pass its result to both `scrubToolResults` and

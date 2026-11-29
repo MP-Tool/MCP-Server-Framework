@@ -643,3 +643,14 @@ export function createSecretScrubber(config: SecretScrubberConfig | undefined): 
 export function scrubByMimeType(content: string, mimeType: string, scrubber: SecretScrubber): string {
   return scrubber.scrubDeclared(content, formatOfMimeType(mimeType));
 }
+
+/**
+ * Whether the scrubber reads `content` as a JSON or TOML document when it is declared as
+ * `mimeType` — the condition for `dropKeys`, `sensitivePaths` and `maskWhenSibling` to apply to it.
+ * Anything else, a document that does not parse included, is scrubbed as text, where those rules
+ * cannot reach. {@link scrubByMimeType} stays lenient for that reason (a payload may carry the
+ * wrong type); a consumer whose data needs the rules checks this first and withholds what fails.
+ */
+export function isStructuredDocument(content: string, mimeType: string): boolean {
+  return parseDocument(content, formatOfMimeType(mimeType)) !== undefined;
+}

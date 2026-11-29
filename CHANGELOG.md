@@ -196,6 +196,10 @@ Nothing to change in your code, but you may notice these. The details are in the
 - **A registered resource reports its size**: `DynamicResourceRegistry.register()` returns `size`, the bytes of the
   stored content after scrubbing — what `resources/read` returns — and `ResourceLinkSpec.size` puts it on the
   `resource_link` as MCP's `size`, which hosts use to estimate context usage.
+- **`isStructuredDocument(text, mimeType)`** (from `/logger`) tells whether the scrubber reads a text as a JSON or TOML
+  document of its declared type, the condition for `dropKeys`, `sensitivePaths` and `maskWhenSibling` to apply. A
+  consumer whose data needs those rules can withhold a text that does not parse; `scrubByMimeType` still scrubs it as
+  text.
 
 ### Security
 

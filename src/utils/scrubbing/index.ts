@@ -13,6 +13,7 @@ export {
   secretScrubber,
   createSecretScrubber,
   scrubByMimeType,
+  isStructuredDocument,
   REDACTED_VALUE,
 } from "./secret-scrubber.js";
 export type { SecretScrubberOptions, SecretScrubberConfig } from "./secret-scrubber.js";

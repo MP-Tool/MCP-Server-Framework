@@ -56,7 +56,13 @@ export { configureLogger, getLoggerConfig } from "./logger.js";
 // e.g. tool output, before it leaves the server)
 // =============================================================================
 
-export { SecretScrubber, createSecretScrubber, scrubByMimeType, REDACTED_VALUE } from "../utils/scrubbing/index.js";
+export {
+  SecretScrubber,
+  createSecretScrubber,
+  scrubByMimeType,
+  isStructuredDocument,
+  REDACTED_VALUE,
+} from "../utils/scrubbing/index.js";
 export type { SecretScrubberOptions, SecretScrubberConfig, LiteralCollector } from "../utils/scrubbing/index.js";
 
 // =============================================================================
