@@ -400,9 +400,9 @@ any number as tables:
 | `OTEL_ENABLED` | `enabled` | `false` | Master switch for tracing & metrics |
 | `OTEL_SERVICE_NAME` | `service_name` | *(server name)* | Service name |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `exporter_endpoint` | — | OTLP endpoint |
-| `OTEL_TRACES_EXPORTER` | `traces_exporter` | `none` | `otlp`, `console` or `none` |
+| `OTEL_TRACES_EXPORTER` | `traces_exporter` | `otlp` | `otlp`, `console` or `none` |
 | `OTEL_METRICS_EXPORTER` | `metrics_exporter` | `prometheus` | `otlp`, `prometheus` (`/metrics`), `console` or `none`, comma-separated |
-| `OTEL_METRIC_EXPORT_INTERVAL` | `metric_export_interval` | *(SDK default)* | Metric push interval |
+| `OTEL_METRIC_EXPORT_INTERVAL` | `metric_export_interval` | `60s` *(SDK default)* | Push interval of the `otlp` and `console` metric exporters (duration or ms) |
 | `OTEL_LOGS_EXPORTER` | `logs_exporter` | `none` | Log exporter |
 | `OTEL_LOG_LEVEL` | `log_level` | `warn` | SDK diagnostic log level |
 

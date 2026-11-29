@@ -575,7 +575,7 @@ export const frameworkEnvSchema = z
      *
      * Standard OTEL env var. When set, the framework builds the
      * trace exporter explicitly instead of leaving it to SDK auto-config.
-     * Supported: 'otlp' , 'console', 'none' (default).
+     * Supported: 'otlp' (default), 'console', 'none'.
      */
     OTEL_TRACES_EXPORTER: z.string().min(1).optional(),
 

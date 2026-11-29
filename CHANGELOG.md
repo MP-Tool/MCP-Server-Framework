@@ -467,8 +467,9 @@ Nothing to change in your code, but you may notice these. The details are in the
   documentation
   in their editor. The package grows by the comments in the `.js` files as well.
 - **The README matches the code**: installation, Node and SDK versions, tool, resource and prompt signatures, the builder,
-  config file names and keys, all settings in the environment and in files, the middleware chain, and process error
-  handling were out of date or wrong. Its TypeScript examples now compile against the package.
+  config file names and keys, all settings in the environment and in files (the default trace exporter is `otlp`, not
+  `none`), the middleware chain, and process error handling were out of date or wrong. Its TypeScript examples now
+  compile against the package.
 - **A task tool can return what its store holds**: `getTaskResult: async (_args, ctx) => ctx.taskStore.getTaskResult(ctx.taskId)`,
   as the documentation showed, did not compile, because the SDK types stored results as a generic `Result`. The handler
   context now carries a `TaskToolStore` that holds tool results; `storeTaskResult()` takes a `CallToolResult`.
