@@ -256,8 +256,9 @@ Nothing to change in your code, but you may notice these. The details are in the
   `scheme://:password@host`, passwords containing `@`, and credentials without a password (`scheme://token@host`, so `git@`
   in a URL is masked too).
 - **URL credential scrubbing can no longer be used to stall the server**: the regex restarted at every `://`, so about
-  500 kB of `://a:` blocked the event loop for over 30 seconds wherever the text was scrubbed, logs included. A linear scan
-  replaces it.
+  500 kB of `://a:` blocked the event loop for over 30 seconds wherever the text was scrubbed, logs included, and 256 kB
+  of URLs that open an IPv6 bracket without closing it took 4 seconds. A scan replaces it that reads every URL once,
+  however many a text holds.
 - **`/ready` no longer exposes session counts**: the unauthenticated endpoint returned current counts and limits per
   transport, which tell an attacker how much load exhausts the server. The numbers now only appear in the log when
   capacity is reached.

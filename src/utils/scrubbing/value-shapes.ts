@@ -127,7 +127,8 @@ function trimBody(text: string, from: number, to: number): [number, number] {
  *
  * A scan rather than a regex: a pattern that looks ahead for `@` restarts at every `://`, which
  * takes minutes on hostile input such as `://a:` repeated, and this runs on every log line.
- * Each token's end and last `@` are computed once, so the scan is linear.
+ * Each token is walked once, which gives its end and its last `@`, and every search stays inside
+ * the token, so the scan is linear however many URLs a text holds.
  */
 function scrubUrlCredentials(text: string, report: ReportLiteral): string {
   let out = "";
@@ -142,9 +143,14 @@ function scrubUrlCredentials(text: string, report: ReportLiteral): string {
     const start = scheme + 3;
 
     if (start >= tokenEnd) {
+      // One walk to the end of the token notes its last `@` on the way. Searching back from the
+      // end instead would cross every token before it, once per URL.
       tokenEnd = start;
-      while (tokenEnd < text.length && !/[\s"']/.test(text[tokenEnd] as string)) tokenEnd++;
-      lastAt = text.lastIndexOf("@", tokenEnd - 1);
+      lastAt = -1;
+      while (tokenEnd < text.length && !/[\s"']/.test(text[tokenEnd] as string)) {
+        if (text[tokenEnd] === "@") lastAt = tokenEnd;
+        tokenEnd++;
+      }
     }
     // No credentials anywhere in the rest of this token, nested URLs included.
     if (lastAt < start) {
@@ -154,7 +160,12 @@ function scrubUrlCredentials(text: string, report: ReportLiteral): string {
 
     // Where the user part ends: `[...]` is an IPv6 host, otherwise the first `:`, `/` or `@`.
     let cursor = start;
-    if (text[cursor] === "[") cursor = text.indexOf("]", cursor) + 1 || tokenEnd;
+    if (text[cursor] === "[") {
+      // An IPv6 host closes inside its token; a `]` further on belongs to other text.
+      let close = cursor;
+      while (close < tokenEnd && text[close] !== "]") close++;
+      cursor = close < tokenEnd ? close + 1 : tokenEnd;
+    }
     while (cursor < tokenEnd && !":/@".includes(text[cursor] as string)) cursor++;
 
     if (text[cursor] === "@") {

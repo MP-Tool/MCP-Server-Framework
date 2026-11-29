@@ -276,6 +276,9 @@ class TextScanner {
   /** The line end last looked up, valid for every position from `lineFrom` up to it. */
   private lineFrom = -1;
   private knownLineEnd = -1;
+  /** The line start last looked up, valid for every position of that line up to `startValidTo`. */
+  private knownLineStart = 0;
+  private startValidTo = -1;
 
   constructor(
     private readonly text: string,
@@ -331,6 +334,15 @@ class TextScanner {
     this.lineFrom = from;
     this.knownLineEnd = at === -1 ? this.text.length : at;
     return this.knownLineEnd;
+  }
+
+  /** The start of the line containing `at`. Cached like {@link lineEnd}, for the same reason. */
+  private lineStart(at: number): number {
+    if (at < this.knownLineStart || at > this.startValidTo) {
+      this.knownLineStart = this.text.lastIndexOf("\n", at - 1) + 1;
+      this.startValidTo = this.lineEnd(at);
+    }
+    return this.knownLineStart;
   }
 
   /** The mask for a value that must stay a quoted scalar. */
@@ -687,7 +699,7 @@ class TextScanner {
    */
   private yamlBlock(at: number, spec: ValueSpec, kind: BlockKind): number | undefined {
     const { text } = this;
-    const keyColumn = spec.keyStart - (text.lastIndexOf("\n", spec.keyStart - 1) + 1);
+    const keyColumn = spec.keyStart - this.lineStart(spec.keyStart);
     const firstLineEnd = this.lineEnd(at);
     let lineStart = firstLineEnd + 1;
     let blockEnd = -1;
