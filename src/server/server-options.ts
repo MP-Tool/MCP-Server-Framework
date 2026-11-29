@@ -138,7 +138,7 @@ export interface SessionConfigOptions {
    * housekeeper. Lower values create "lightweight" sessions that free
    * resources faster.
    *
-   * @default 1_800_000 (30 minutes)
+   * @default 1_800_000 (30 minutes, from MCP_SESSION_TIMEOUT)
    */
   readonly timeoutMs?: number;
 

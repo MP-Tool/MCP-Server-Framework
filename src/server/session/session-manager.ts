@@ -267,26 +267,23 @@ const logger = baseLogger.child({ component: LOG_COMPONENT });
 /**
  * Default session timing values.
  *
- * These are hardcoded defaults — session timing is only configurable
- * via the programmatic API (`SessionConfigOptions`), not via
- * environment variables or config files.
+ * The cleanup interval is only configurable via the programmatic API
+ * (`SessionConfigOptions`), not via environment variables or config files.
  */
 const SESSION_TIMING_DEFAULTS = {
-  TIMEOUT_MS: 1_800_000, // 30 minutes
   CLEANUP_INTERVAL_MS: 60_000, // 1 minute
 } as const;
 
 /**
  * Creates the default session configuration.
  *
- * Timing values use hardcoded defaults (configurable only programmatically).
- * Session limits are read from `getFrameworkConfig()` which respects all
+ * The idle timeout and session limits are read from `getFrameworkConfig()` which respects all
  * config sources: Zod defaults → .env → env vars → config file → overrides.
  */
 function createDefaultConfig(): SessionConfig {
   const config = getFrameworkConfig();
   return {
-    timeoutMs: SESSION_TIMING_DEFAULTS.TIMEOUT_MS,
+    timeoutMs: config.MCP_SESSION_TIMEOUT,
     cleanupIntervalMs: SESSION_TIMING_DEFAULTS.CLEANUP_INTERVAL_MS,
     ...resolveSessionLimits(config),
   };
