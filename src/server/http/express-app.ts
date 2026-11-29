@@ -246,49 +246,45 @@ function setupSecurityMiddleware(app: express.Application, options?: ExpressAppO
   app.use(express.json({ limit: options?.bodyLimit ?? "1mb" }));
 }
 
-/** The CSP option for Helmet, from `MCP_HELMET_CSP`: `"false"` disables it, a string replaces the default. */
+/**
+ * The CSP option for Helmet, from `MCP_HELMET_CSP`: `"false"` disables it, and a policy replaces the
+ * directives it names. Helmet merges the directives it is given into its defaults, so every other
+ * directive keeps its default.
+ */
 function buildCspOption(helmetCsp: string | undefined): false | { directives: Record<string, string[]> } {
   if (helmetCsp === "false") {
     logger.warn("Content Security Policy (CSP) is disabled via configuration — this reduces XSS protection");
     return false;
   }
 
-  if (helmetCsp) {
-    // Parse directive string: "default-src 'self'; script-src 'none'" → object
-    const directives: Record<string, string[]> = {};
-    for (const part of helmetCsp.split(";")) {
-      const trimmed = part.trim();
-      if (!trimmed) continue;
-      const [name, ...values] = trimmed.split(/\s+/);
-      if (name) {
-        if (!KNOWN_CSP_DIRECTIVES.has(name)) {
-          logger.warn('Unknown CSP directive "%s" — skipping. Check for typos in MCP_HELMET_CSP.', name);
-          continue;
-        }
-        directives[name] = values;
-      }
-    }
-    if (!directives["form-action"]) {
-      logger.warn(
-        "Custom CSP (MCP_HELMET_CSP) does not include 'form-action' — login form submissions are unrestricted. " +
-          "Add \"form-action 'self'\" to restrict submissions to the same origin.",
-      );
-    }
-    return { directives };
-  }
-
-  // No custom CSP — use Helmet defaults, ensuring form-action 'self' is present. Without
-  // it, browsers allow form submissions to any origin, enabling login CSRF (attacker page
-  // submits credentials cross-origin to /authorize/local). Conditional rather than always
-  // spreading it in: depending on the installed Helmet version, the defaults may already
-  // include form-action — adding it again unconditionally makes Helmet throw ("duplicate
-  // directive"), since it treats the kebab-case and camelCase spellings as the same directive.
+  const directives = helmetCsp ? parseCspDirectives(helmetCsp) : {};
+  // form-action 'self' keeps the login form from posting anywhere else: without it, browsers allow
+  // form submissions to any origin, enabling login CSRF (an attacker page submits credentials
+  // cross-origin to /authorize/local). Helmet's defaults carry it; should the installed version's
+  // lack it, it is added here, unless the configured policy names form-action itself. Only when
+  // missing: Helmet throws on a directive it already has ("duplicate directive"), since it treats the
+  // kebab-case and camelCase spellings as the same directive.
   // getDefaultDirectives() returns string-array values at runtime; cast is safe.
-  const defaultDirectives = helmet.contentSecurityPolicy.getDefaultDirectives() as Record<string, string[]>;
-  return {
-    directives:
-      "form-action" in defaultDirectives ? defaultDirectives : { ...defaultDirectives, formAction: ["'self'"] },
-  };
+  const defaults = helmet.contentSecurityPolicy.getDefaultDirectives() as Record<string, string[]>;
+  if (!("form-action" in directives) && !("form-action" in defaults)) {
+    directives["form-action"] = ["'self'"];
+  }
+  return { directives };
+}
+
+/** The directives of a policy string such as `"default-src 'self'; frame-ancestors 'none'"`. */
+function parseCspDirectives(policy: string): Record<string, string[]> {
+  const directives: Record<string, string[]> = {};
+  for (const part of policy.split(";")) {
+    const [name, ...values] = part.trim().split(/\s+/);
+    if (!name) continue;
+    if (!KNOWN_CSP_DIRECTIVES.has(name)) {
+      logger.warn('Unknown CSP directive "%s" — skipping. Check for typos in MCP_HELMET_CSP.', name);
+      continue;
+    }
+    directives[name] = values;
+  }
+  return directives;
 }
 
 /** Security headers. */

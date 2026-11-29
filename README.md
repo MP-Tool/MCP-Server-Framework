@@ -336,7 +336,7 @@ server offers, such as a tool allowlist.
 | `MCP_CORS_ORIGIN` | `cors_origin` | — | Allowed origins (comma-separated); without it, no CORS |
 | `MCP_CORS_CREDENTIALS` | `cors_credentials` | `false` | Allow credentials in CORS requests |
 | `MCP_HELMET_HSTS` | `helmet_hsts` | *(on with TLS)* | `Strict-Transport-Security` header |
-| `MCP_HELMET_CSP` | `helmet_csp` | *(Helmet default)* | CSP directives, or `false` to disable |
+| `MCP_HELMET_CSP` | `helmet_csp` | *(Helmet default)* | CSP directives, each replacing Helmet's directive of the same name, or `false` to disable |
 | `MCP_HELMET_FRAME_OPTIONS` | `helmet_frame_options` | `DENY` | `DENY` or `SAMEORIGIN` |
 
 | Environment variable | `[session]` key | Default | Description |

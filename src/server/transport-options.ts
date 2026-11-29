@@ -179,7 +179,8 @@ export interface BaseHttpTransportOptions {
    *
    * - Omit: Helmet default CSP applies
    * - `'false'`: Disable CSP entirely
-   * - Custom string: CSP directives (e.g. `"default-src 'self'; script-src 'none'"`)
+   * - Custom string: directives separated by semicolons (e.g. `"frame-ancestors 'none'"`). Each
+   *   replaces Helmet's default directive of the same name; the others keep their defaults.
    *
    * Can also be configured via `MCP_HELMET_CSP` env var.
    */
