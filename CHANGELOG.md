@@ -193,6 +193,9 @@ Nothing to change in your code, but you may notice these. The details are in the
   refresh token stays usable; a message on the login page) instead of a server error.
 - **`SecretScrubber.scrub(text, collector?)`** reports what it masked, like `scrubObject` does; the `LiteralCollector`
   type is exported from `/logger`, and a `Set<string>` still fits it.
+- **A registered resource reports its size**: `DynamicResourceRegistry.register()` returns `size`, the bytes of the
+  stored content after scrubbing — what `resources/read` returns — and `ResourceLinkSpec.size` puts it on the
+  `resource_link` as MCP's `size`, which hosts use to estimate context usage.
 
 ### Security
 

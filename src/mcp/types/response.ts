@@ -49,6 +49,11 @@ export interface ResourceLinkSpec {
   readonly description?: string;
   /** Optional title (display label preferred by clients) */
   readonly title?: string;
+  /**
+   * Optional size of the linked content in bytes, as the client receives it: MCP's `size`, which
+   * hosts use to estimate context usage. A registered resource reports it from `register()`.
+   */
+  readonly size?: number;
   /** Optional content annotations */
   readonly annotations?: ContentAnnotations;
 }

@@ -39,6 +39,7 @@ function buildResourceLinkItem(spec: ResourceLinkSpec): CallToolResult["content"
       ...(spec.mimeType !== undefined && { mimeType: spec.mimeType }),
       ...(spec.description !== undefined && { description: spec.description }),
       ...(spec.title !== undefined && { title: spec.title }),
+      ...(spec.size !== undefined && { size: spec.size }),
     },
     spec.annotations,
   );

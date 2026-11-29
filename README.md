@@ -525,7 +525,9 @@ createServer({
 - `resources/read` bypasses this boundary entirely, so resources are scrubbed at two sibling
   stages instead: ephemeral resources are scrubbed on register in the `DynamicResourceRegistry`
   (same `scrub` option shape on `configureDynamicResourceRegistry`); static resources/templates
-  are scrubbed on read (same scrubber as `scrubToolResults`, wired automatically).
+  are scrubbed on read (same scrubber as `scrubToolResults`, wired automatically). `register()`
+  returns the `size` of what it stored, after scrubbing: put it on the link
+  (`ResourceLinkSpec.size`, MCP's `size`) to tell the client what it will receive.
 - **Documents are scrubbed as documents, wherever they sit.** A JSON or TOML document inside a
   string — a resource body, a config file kept in a field, a fenced block, a JSON string inside
   another — is recognised by its content (`{…}`/`[…]`, TOML table lines), scrubbed as an object so

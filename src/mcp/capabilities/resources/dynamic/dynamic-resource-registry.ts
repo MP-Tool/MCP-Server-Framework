@@ -110,6 +110,11 @@ export interface RegisterDynamicResourceResult {
   readonly uri: string;
   /** Absolute expiration timestamp (ms since epoch) */
   readonly expiresAt: number;
+  /**
+   * Size of the stored content in bytes (text as UTF-8): what `resources/read` returns, after
+   * scrubbing. For a link to it (`ResourceLinkSpec.size`) and for reporting what a client gets.
+   */
+  readonly size: number;
 }
 
 /**
@@ -207,7 +212,8 @@ export class DynamicResourceRegistry {
     this.startCleanupIfNeeded();
 
     logger.trace("Registered dynamic resource: %s (sessionId=%s, ttlMs=%d)", uri, options.sessionId, ttl);
-    return { uri, expiresAt: entry.expiresAt };
+    const size = typeof content === "string" ? Buffer.byteLength(content, "utf8") : content.byteLength;
+    return { uri, expiresAt: entry.expiresAt, size };
   }
 
   /**
