@@ -123,6 +123,18 @@ export interface OAuthRouterOptions {
    * announced as a resource too.
    */
   readonly resourcePaths?: readonly string[] | undefined;
+
+  /**
+   * Path the server is reached under (the path of `MCP_BASE_URL`, e.g. `/app/client`); empty
+   * at the root. The endpoints are mounted and announced below it, and it is the resource the
+   * server's own Protected Resource Metadata names. Defaults to the path of `issuerUrl`.
+   */
+  readonly basePath?: string | undefined;
+}
+
+/** The path the endpoints are mounted below: the one given, or else the issuer's. */
+function basePathOf(options: OAuthRouterOptions): string {
+  return options.basePath ?? stripTrailingSlashes(options.issuerUrl.pathname);
 }
 
 // ============================================================================
@@ -263,11 +275,23 @@ export function assertUsableIssuer(issuerUrl: URL): void {
  */
 function buildMetadata(options: OAuthRouterOptions): OAuthMetadata {
   const { provider, issuerUrl, scopesSupported, clientCredentialsHandler, clientAssertion, dpop } = options;
-  const base = createOAuthMetadata({
+  const sdkMetadata = createOAuthMetadata({
     provider,
     issuerUrl,
     ...(scopesSupported && { scopesSupported: [...scopesSupported] }),
   });
+  // The SDK puts the endpoints at the root of the issuer's origin, whatever path the issuer has.
+  const belowBasePath = (endpoint: string): string =>
+    new URL(basePathOf(options) + new URL(endpoint).pathname, endpoint).href;
+  const base: OAuthMetadata = {
+    ...sdkMetadata,
+    authorization_endpoint: belowBasePath(sdkMetadata.authorization_endpoint),
+    token_endpoint: belowBasePath(sdkMetadata.token_endpoint),
+    ...(sdkMetadata.registration_endpoint && {
+      registration_endpoint: belowBasePath(sdkMetadata.registration_endpoint),
+    }),
+    ...(sdkMetadata.revocation_endpoint && { revocation_endpoint: belowBasePath(sdkMetadata.revocation_endpoint) }),
+  };
 
   // What the token and revocation endpoints really accept (see acceptBasicClientAuth and
   // the client-assertion handler).
@@ -352,8 +376,16 @@ export function createOAuthRouter(options: OAuthRouterOptions): RequestHandler {
       metadataHandler(resourceMetadata(new URL(resourcePath, issuer).href)),
     );
   }
-  router.use(pathOf(protectedResourceMetadataUrl(issuer)), metadataHandler(resourceMetadata(issuer.href)));
-  router.use("/.well-known/oauth-authorization-server", metadataHandler(oauthMetadata));
+  const basePath = basePathOf(options);
+  router.use(
+    pathOf(protectedResourceMetadataUrl(issuer, basePath)),
+    metadataHandler(resourceMetadata(new URL(basePath || "/", issuer).href)),
+  );
+  // RFC 8414 §3.1: for an issuer with a path, the well-known segment goes between host and path.
+  router.use(
+    `/.well-known/oauth-authorization-server${stripTrailingSlashes(issuer.pathname)}`,
+    metadataHandler(oauthMetadata),
+  );
 
   if (oauthMetadata.registration_endpoint) {
     router.use(

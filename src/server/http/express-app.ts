@@ -27,7 +27,8 @@
 
 import express from "express";
 import helmet from "helmet";
-import { isLocalHost } from "../../utils/string-helpers.js";
+import { isLocalHost, stripTrailingSlashes } from "../../utils/string-helpers.js";
+import { getFrameworkConfig } from "../../config/index.js";
 import cors from "cors";
 import { logger as baseLogger } from "../../logger/index.js";
 
@@ -400,6 +401,17 @@ function answerMiddlewareError(err: Error & { status?: unknown; type?: unknown }
 const PROTECTED_RESOURCE_PATHS: readonly string[] = [TRANSPORT_ROUTES.MCP, TRANSPORT_ROUTES.SSE];
 
 /**
+ * The path the server is reached under: the path of `MCP_BASE_URL`, empty without one. A
+ * reverse proxy that serves the server at `https://mcp.example.com/app/client` passes the
+ * path on unchanged, so the MCP and OAuth routes are mounted below it. Health and metrics
+ * stay at the root, where probes and scrapers reach the server directly.
+ */
+function basePath(): string {
+  const { MCP_BASE_URL } = getFrameworkConfig();
+  return MCP_BASE_URL ? stripTrailingSlashes(new URL(MCP_BASE_URL).pathname) : "";
+}
+
+/**
  * Creates middleware that auto-registers unknown OAuth clients at /authorize.
  *
  * Handles two common scenarios:
@@ -518,15 +530,18 @@ function setupMcpRoutes(
   sessionManager: SessionManager,
   options?: ExpressAppOptions,
 ): void {
+  const base = basePath();
+  const resourcePaths = PROTECTED_RESOURCE_PATHS.map((path) => base + path);
+
   // ===== Legacy SSE Transport Routes (optional) =====
   // Mount BEFORE the MCP middleware stack to avoid Streamable HTTP validation
   // Deprecated HTTP+SSE transport from protocol 2024-11-05
   if (isSseEnabled()) {
     logger.trace(
       LogMessages.SSE_ENDPOINTS_MOUNTED,
-      TRANSPORT_ROUTES.MCP_MESSAGE,
-      TRANSPORT_ROUTES.SSE,
-      TRANSPORT_ROUTES.SSE_MESSAGE,
+      base + TRANSPORT_ROUTES.MCP_MESSAGE,
+      base + TRANSPORT_ROUTES.SSE,
+      base + TRANSPORT_ROUTES.SSE_MESSAGE,
     );
   }
 
@@ -548,9 +563,9 @@ function setupMcpRoutes(
     // (its message route) belong to that endpoint.
     const issuerUrl = !useCustomHeader && isFullOAuthProvider(provider) ? options.auth.issuerUrl : undefined;
     const metadataUrls = issuerUrl
-      ? PROTECTED_RESOURCE_PATHS.map((path) => [path, protectedResourceMetadataUrl(issuerUrl, path)] as const)
+      ? resourcePaths.map((path) => [path, protectedResourceMetadataUrl(issuerUrl, path)] as const)
       : [];
-    const originMetadataUrl = issuerUrl && protectedResourceMetadataUrl(issuerUrl);
+    const originMetadataUrl = issuerUrl && protectedResourceMetadataUrl(issuerUrl, base);
     const resourceMetadataUrl = (req: express.Request): string | undefined =>
       metadataUrls.find(([path]) => req.baseUrl === path || req.baseUrl.startsWith(`${path}/`))?.[1] ??
       originMetadataUrl;
@@ -576,24 +591,27 @@ function setupMcpRoutes(
 
   // ── SSE routes: DNS rebinding + rate limiting + auth ───────────────────────
   // Always mounted — returns 501 when SSE is disabled (ensures DNS rebinding protection).
-  const sseRoutes = [TRANSPORT_ROUTES.SSE, TRANSPORT_ROUTES.SSE_MESSAGE, TRANSPORT_ROUTES.MCP_MESSAGE];
+  const sseRoutes = [TRANSPORT_ROUTES.SSE, TRANSPORT_ROUTES.SSE_MESSAGE, TRANSPORT_ROUTES.MCP_MESSAGE].map(
+    (path) => base + path,
+  );
   app.use(sseRoutes, dnsRebindingProtection); // 1. DNS Rebinding Protection (MUST)
   app.use(sseRoutes, mcpRateLimiter); // 2. Rate Limiting (shared bucket with /mcp)
   if (sharedAuthMiddleware) {
     app.use(sseRoutes, sharedAuthMiddleware); // 3. Auth (when configured)
   }
-  app.use(createSseRouter(sessionFactory, sessionManager));
+  app.use(base || "/", createSseRouter(sessionFactory, sessionManager));
 
   // ===== MCP Transport Routes =====
   // Streamable HTTP transport on /mcp endpoint
   // Security middleware (Express level — not handled by SDK)
-  app.use(TRANSPORT_ROUTES.MCP, dnsRebindingProtection); // 1. DNS Rebinding Protection (MUST)
-  app.use(TRANSPORT_ROUTES.MCP, mcpRateLimiter); // 2. Rate Limiting (shared bucket with SSE routes)
+  const mcpRoute = base + TRANSPORT_ROUTES.MCP;
+  app.use(mcpRoute, dnsRebindingProtection); // 1. DNS Rebinding Protection (MUST)
+  app.use(mcpRoute, mcpRateLimiter); // 2. Rate Limiting (shared bucket with SSE routes)
   if (sharedAuthMiddleware) {
-    app.use(TRANSPORT_ROUTES.MCP, sharedAuthMiddleware); // 3. Auth (when configured)
+    app.use(mcpRoute, sharedAuthMiddleware); // 3. Auth (when configured)
   }
 
-  app.use(TRANSPORT_ROUTES.MCP, validateProtocolVersion); // 4. Protocol Version (early rejection)
+  app.use(mcpRoute, validateProtocolVersion); // 4. Protocol Version (early rejection)
   // Note: Content-Type, Accept, and JSON-RPC validation are handled by the SDK
   // transport internally — no need to duplicate here.
 
@@ -603,12 +621,12 @@ function setupMcpRoutes(
   // before the SDK transport sees the request.
   if (isSseEnabled()) {
     const sseHandler = new SseRequestHandler(sessionFactory, sessionManager);
-    app.get(TRANSPORT_ROUTES.MCP, (req, res, next) => {
+    app.get(mcpRoute, (req, res, next) => {
       const hasSession = req.headers[MCP_HEADERS.SESSION_ID] || SESSION_ID_QUERY_PARAMS.some((p) => req.query[p]);
       const wantsSSE = (req.headers.accept || "").includes("text/event-stream");
 
       if (!hasSession && wantsSSE) {
-        void sseHandler.handleConnection(req, res, TRANSPORT_ROUTES.MCP_MESSAGE);
+        void sseHandler.handleConnection(req, res, base + TRANSPORT_ROUTES.MCP_MESSAGE);
       } else {
         next();
       }
@@ -621,7 +639,7 @@ function setupMcpRoutes(
     eventStore: options?.eventStore,
     enableJsonResponse: options?.enableJsonResponse,
   };
-  app.use(TRANSPORT_ROUTES.MCP, createStreamableHttpRouter(sessionFactory, sessionManager, handlerOptions));
+  app.use(mcpRoute, createStreamableHttpRouter(sessionFactory, sessionManager, handlerOptions));
 }
 
 // ============================================================================
@@ -675,7 +693,8 @@ export function createExpressApp(
       // options is narrowed to defined by the enclosing `if (options?.auth && …)`.
       trustProxyConfigured: options.trustProxy !== undefined,
     });
-    const oauthRoutes = ["/authorize", "/token", "/register", "/revoke", "/callback"];
+    const base = basePath();
+    const oauthRoutes = ["/authorize", "/token", "/register", "/revoke", "/callback"].map((path) => base + path);
     app.use(oauthRoutes, dnsRebindingProtection); // DNS Rebinding Protection on all auth endpoints
     app.use(oauthRoutes, authRateLimiter);
 
@@ -685,15 +704,18 @@ export function createExpressApp(
     // it as the audience of a client assertion and as the origin a DPoP proof is made for.
     // They take it from here, so it is always the very identifier the metadata announces.
     const issuer = options.auth.issuerUrl.href;
-    app.use(["/callback", "/authorize/local", "/token", "/revoke"], (_req, res, next) => {
-      res.locals[OAUTH_ISSUER_LOCAL] = issuer;
-      next();
-    });
+    app.use(
+      ["/callback", "/authorize/local", "/token", "/revoke"].map((path) => base + path),
+      (_req, res, next) => {
+        res.locals[OAUTH_ISSUER_LOCAL] = issuer;
+        next();
+      },
+    );
 
     // Auto-register unknown clients at /authorize (before SDK router handles it).
     // Handles clients with cached credentials that skip /register.
     app.get(
-      "/authorize",
+      base + "/authorize",
       createClientAutoRegistration(options.auth.provider, options.auth.clientIdMetadataDocuments === true),
     );
 
@@ -707,24 +729,29 @@ export function createExpressApp(
         clientAssertion: options.auth.clientAssertion,
         clientIdMetadataDocuments: options.auth.clientIdMetadataDocuments,
         dpop: options.auth.dpop,
-        resourcePaths: PROTECTED_RESOURCE_PATHS,
+        basePath: base,
+        resourcePaths: PROTECTED_RESOURCE_PATHS.map((path) => base + path),
       }),
     );
 
     // Where upstream providers send the person back to after signing in there.
     if (options.auth.callbackHandler) {
-      app.get("/callback", options.auth.callbackHandler);
+      app.get(base + "/callback", options.auth.callbackHandler);
     }
 
     // Starts a sign-in at the provider picked on the login page (a form POST from that page).
     if (options.auth.upstreamLoginHandler) {
-      app.post("/authorize/upstream", express.urlencoded({ extended: false }), options.auth.upstreamLoginHandler);
+      app.post(
+        base + "/authorize/upstream",
+        express.urlencoded({ extended: false }),
+        options.auth.upstreamLoginHandler,
+      );
     }
 
     // Optional local username/password login (unified login page → isolated session).
     // Needs urlencoded form-body parsing for the POSTed credentials.
     if (options.auth.localLoginHandler) {
-      app.post("/authorize/local", express.urlencoded({ extended: false }), options.auth.localLoginHandler);
+      app.post(base + "/authorize/local", express.urlencoded({ extended: false }), options.auth.localLoginHandler);
     }
   }
 

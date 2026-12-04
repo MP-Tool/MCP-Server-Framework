@@ -86,7 +86,9 @@ export function createSseRouter(sessionFactory: SessionFactory, sessionManager: 
   /* v8 ignore start - SSE routes require real SSE transport */
   router.get(TRANSPORT_ROUTES.SSE, async (req: Request, res: Response) => {
     logger.info(LogMessages.CLIENT_CONNECTING, req.ip || "unknown");
-    await handler.handleConnection(req, res, TRANSPORT_ROUTES.SSE_MESSAGE);
+    // The endpoint event names the message route as the client reaches it, below the path
+    // the router is mounted at.
+    await handler.handleConnection(req, res, req.baseUrl + TRANSPORT_ROUTES.SSE_MESSAGE);
   });
 
   router.post(TRANSPORT_ROUTES.SSE_MESSAGE, async (req: Request, res: Response) => {

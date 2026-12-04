@@ -8,7 +8,7 @@
  * @module server/auth/login
  */
 
-import { escapeHtml } from "../../utils/string-helpers.js";
+import { escapeHtml, stripTrailingSlashes } from "../../utils/string-helpers.js";
 
 // ============================================================================
 // Public Types
@@ -44,6 +44,9 @@ export interface LoginMethodDescriptor {
  * - a **provider button** is a form posting to `/authorize/upstream` with the provider's
  *   `name` as `provider`. It has to be a POST from this page: that the person pressed it
  *   here, having seen who is asking, is their consent to sign in for that client.
+ *
+ * Both paths sit below the server's base path when it has one (`/app/client/authorize/local`):
+ * take them from the path of the `/authorize` URL the page was requested with.
  */
 export interface LocalLoginForm {
   /** Label for the form section (the active method's display name). */
@@ -109,8 +112,9 @@ export interface LoginPageRenderer {
   /**
    * Render the provider/credential selection page shown at `GET /authorize`.
    *
-   * @param originalUrl - The `/authorize` URL the page was requested with. Informational: the
-   *   server keeps it with the pending request, nothing has to be posted back.
+   * @param originalUrl - The `/authorize` URL the page was requested with. The server keeps it
+   *   with the pending request, nothing has to be posted back; its path, which includes the
+   *   server's base path, is where the forms post to (`<path>/local`, `<path>/upstream`).
    * @param providers - Providers to offer (may be empty when only credential login is enabled)
    * @param localForm - The pending sign-in: form fields, requesting client, credential methods
    * @param error - Optional error message (wrong credentials, failed provider sign-in, etc.)
@@ -224,7 +228,7 @@ export function renderProviderRedirectPage(redirectUrl: string, provider: Select
  * Renders the unified login page with OAuth provider buttons and/or a local login form.
  */
 export function renderSelectionPage(
-  _originalUrl: string,
+  originalUrl: string,
   providers: readonly SelectableProvider[],
   localForm?: LocalLoginForm,
   error?: string,
@@ -233,11 +237,12 @@ export function renderSelectionPage(
   const hasLocal = localForm !== undefined && localForm.methods?.length !== 0;
   // A provider button posts the pending request back, so it needs that context to exist.
   const offered = localForm ? providers : [];
+  const authorizePath = escapeHtml(stripTrailingSlashes(originalUrl.split("?")[0] ?? "") || "/authorize");
   const hasProviders = offered.length > 0;
 
   const providerButtons = offered
     .map(
-      (prov) => `<form method="POST" action="/authorize/upstream">
+      (prov) => `<form method="POST" action="${authorizePath}/upstream">
         ${localForm ? pendingRequestFields(localForm) : ""}
         <input type="hidden" name="provider" value="${escapeHtml(prov.name)}">
         <button type="submit" class="provider-btn">
@@ -261,7 +266,7 @@ export function renderSelectionPage(
 
   const divider = hasLocal && hasProviders ? `<div class="divider"><span>or</span></div>` : "";
 
-  const localFormHtml = localForm && hasLocal ? renderCredentialForms(localForm) : "";
+  const localFormHtml = localForm && hasLocal ? renderCredentialForms(localForm, authorizePath) : "";
 
   const clientNotice = localForm?.redirectHost ? renderClientNotice(localForm) : "";
 
@@ -398,12 +403,17 @@ function pendingRequestFields(form: LocalLoginForm): string {
 }
 
 /** One credential form: the pending request's fields plus the two credential inputs. */
-function renderCredentialForm(form: LocalLoginForm, method: LoginMethodDescriptor | undefined, index: number): string {
+function renderCredentialForm(
+  form: LocalLoginForm,
+  method: LoginMethodDescriptor | undefined,
+  index: number,
+  authorizePath: string,
+): string {
   const identifierLabel = method?.identifierLabel ?? "Username";
   const secretLabel = method?.secretLabel ?? "Password";
   // Password managers should only offer to fill / save an actual account password.
   const isPassword = method === undefined || method.id === "password";
-  return `<form method="POST" action="/authorize/local" novalidate>
+  return `<form method="POST" action="${authorizePath}/local" novalidate>
         ${pendingRequestFields(form)}
         ${method ? `<input type="hidden" name="method" value="${escapeHtml(method.id)}">` : ""}
         <div class="field">
@@ -427,9 +437,9 @@ function renderCredentialForm(form: LocalLoginForm, method: LoginMethodDescripto
  * by radio inputs and sibling selectors, so the page needs no script (the default CSP
  * forbids inline JavaScript).
  */
-function renderCredentialForms(form: LocalLoginForm): string {
+function renderCredentialForms(form: LocalLoginForm, authorizePath: string): string {
   const methods = form.methods ?? [];
-  if (methods.length <= 1) return renderCredentialForm(form, methods[0], 0);
+  if (methods.length <= 1) return renderCredentialForm(form, methods[0], 0, authorizePath);
 
   const activeIndex = Math.max(
     0,
@@ -445,7 +455,10 @@ function renderCredentialForms(form: LocalLoginForm): string {
     .map((method, i) => `<label for="login-method-${i}">${escapeHtml(method.displayName)}</label>`)
     .join("\n");
   const panels = methods
-    .map((method, i) => `<div class="method-panel method-panel-${i}">${renderCredentialForm(form, method, i)}</div>`)
+    .map(
+      (method, i) =>
+        `<div class="method-panel method-panel-${i}">${renderCredentialForm(form, method, i, authorizePath)}</div>`,
+    )
     .join("\n");
 
   return `${radios}

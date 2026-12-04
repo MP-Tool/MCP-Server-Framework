@@ -106,15 +106,18 @@ export const frameworkEnvSchema = z
     MCP_TRANSPORT: caseInsensitiveEnum(["stdio", "http", "https"]).default("stdio"),
 
     /**
-     * Public base URL of this server (scheme + host + optional port), e.g.
+     * Public base URL of this server (scheme + host + optional port and path), e.g.
      * `https://mcp.example.com`. Set this when the server runs behind a reverse
      * proxy or on a public domain so the URL it advertises to clients is the
      * externally reachable one — not the internal bind host/port.
      *
      * When set it drives, in one place:
      * - the OAuth `serverUrl` / `issuerUrl` and redirect URLs (via `deriveServerBaseUrl()`),
-     * - the RFC 9728 Protected Resource Metadata URL (`{base}/.well-known/oauth-protected-resource`),
-     * - the DNS-rebinding allowed-hosts list (its host is trusted automatically).
+     * - the RFC 9728 Protected Resource Metadata URL (`{origin}/.well-known/oauth-protected-resource{path}/mcp`),
+     * - the DNS-rebinding allowed-hosts list (its host is trusted automatically),
+     * - with a path (`https://mcp.example.com/app/client`), where the MCP and OAuth routes are
+     *   mounted: below that path, which the proxy passes on unchanged. Health and metrics stay
+     *   at the root.
      *
      * When unset, the base URL is derived from `MCP_TRANSPORT` + `MCP_BIND_HOST` + `MCP_PORT`.
      *
