@@ -318,7 +318,7 @@ server offers, such as a tool allowlist.
 | `MCP_TRANSPORT` | `mode` | `stdio` | `stdio`, `http` or `https` |
 | `MCP_BIND_HOST` | `host` | `127.0.0.1` | Address to bind to |
 | `MCP_PORT` | `port` | `8000` | Port to listen on |
-| `MCP_BASE_URL` | `base_url` | *(derived)* | Public base URL behind a proxy/domain (OAuth issuer/redirects, RFC 9728 metadata URL, trusted host) |
+| `MCP_BASE_URL` | `base_url` | *(derived)* | Public base URL behind a proxy/domain (OAuth issuer/redirects, RFC 9728 metadata URL, trusted host). A path (`https://mcp.example.com/app/client`) mounts the MCP and OAuth routes below it; health and metrics stay at the root |
 | `MCP_STATELESS` | `stateless` | `false` | Stateless mode (no sessions) |
 | `MCP_JSON_RESPONSE` | `json_response` | `false` | Prefer JSON over SSE for non-streaming responses; notifications are dropped |
 | `MCP_LEGACY_SSE_ENABLED` | `sse_enabled` | `false` | Legacy SSE transport; stays off in stateless mode |

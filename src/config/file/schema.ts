@@ -122,7 +122,7 @@ const transportSection = z
     port: z.number().int().min(1).max(65535),
     /** Host to bind to */
     host: z.string().min(1),
-    /** Public base URL behind a proxy/domain (e.g. 'https://mcp.example.com'). Env: MCP_BASE_URL */
+    /** Public base URL behind a proxy/domain (e.g. 'https://mcp.example.com', or with a path 'https://mcp.example.com/app/client'). Env: MCP_BASE_URL */
     base_url: z.url(),
     /** Enable SSE transport (legacy protocol 2024-11-05) */
     sse_enabled: z.boolean(),

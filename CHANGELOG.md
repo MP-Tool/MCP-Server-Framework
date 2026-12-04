@@ -144,6 +144,17 @@ Nothing to change in your code, but you may notice these. The details are in the
   sessions are not counted.
 - **`MCP_SESSION_TIMEOUT`** (`[session] session_timeout`, `session.timeoutMs`): how long a session with no request open
   stays before it is closed, as a duration such as `30m` or `24h`. Default `30m`, at least one minute.
+- **A path in `MCP_BASE_URL`** (`https://mcp.example.com/app/client`) serves the server below that path, for a reverse
+  proxy that shares one host between several apps and passes the path on unchanged. The MCP, SSE and OAuth routes, the
+  login page's forms and the browser login's `/auth/<provider>/callback` move below it, and the metadata announces them
+  there. Health and metrics stay at the root.
+  - The discovery documents are at their RFC 8414 and RFC 9728 locations
+    (`/.well-known/oauth-authorization-server/app/client`, `/.well-known/oauth-protected-resource/app/client/mcp`), so the
+    proxy passes those on too. There is no `/app/client/.well-known/oauth-authorization-server` and no
+    `openid-configuration` document: clients find the server through the protected resource metadata a 401 names.
+  - A deployment that already had a path in `MCP_BASE_URL` changed only the issuer until now. Its authorization server
+    metadata moves from `/.well-known/oauth-authorization-server` to the location with the path, and its endpoints move
+    below the path.
 - **Token store**: server-issued opaque tokens, stored only as SHA-256 digests, bound to client and resource. Refresh
   tokens rotate on every use, and replaying a rotated one revokes the whole grant.
 - **DPoP** (RFC 9449): tokens bound to a key of the client, with single-use proofs and server nonces, verified by the auth

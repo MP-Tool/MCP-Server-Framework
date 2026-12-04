@@ -92,7 +92,10 @@ export interface BrowserOAuthResult {
 export interface BrowserOAuthLogin {
   /** Opens the browser and resolves with the provider token once the callback completes. */
   acquireToken(config: BrowserOAuthConfig): Promise<BrowserOAuthResult>;
-  /** Mounts `GET /auth/:provider/callback` routes on the given Express app. */
+  /**
+   * Mounts `GET /auth/:provider/callback` routes on the given Express app, also below a path:
+   * a flow completes at the path of its own `redirectBaseUrl` only.
+   */
   registerCallbackRoutes(app: Application): void;
 }
 
@@ -280,7 +283,11 @@ export function createBrowserOAuthLogin(options?: { readonly flowTimeoutMs?: num
     return flow;
   }
 
-  async function completeCallback(provider: BrowserOAuthProvider, query: Record<string, unknown>): Promise<void> {
+  async function completeCallback(
+    provider: BrowserOAuthProvider,
+    path: string,
+    query: Record<string, unknown>,
+  ): Promise<void> {
     const state = firstQueryValue(query["state"]);
     if (!state) {
       throw new Error("Missing OAuth state in callback");
@@ -291,6 +298,11 @@ export function createBrowserOAuthLogin(options?: { readonly flowTimeoutMs?: num
     }
     if (flow.provider !== provider) {
       const err = new Error("OAuth provider mismatch in callback");
+      flow.reject(err);
+      throw err;
+    }
+    if (new URL(flow.redirectUri).pathname !== path) {
+      const err = new Error("OAuth callback path does not match the redirect URI");
       flow.reject(err);
       throw err;
     }
@@ -386,8 +398,9 @@ export function createBrowserOAuthLogin(options?: { readonly flowTimeoutMs?: num
   function registerCallbackRoutes(app: Application): void {
     const providers: BrowserOAuthProvider[] = ["google", "github", "oidc"];
     for (const provider of providers) {
-      app.get(callbackPath(provider), (req: Request, res: Response) => {
-        void completeCallback(provider, req.query as Record<string, unknown>)
+      // Any path in front: `redirectBaseUrl` comes with each flow, after the routes are mounted.
+      app.get(`{/*base}${callbackPath(provider)}`, (req: Request, res: Response) => {
+        void completeCallback(provider, req.path, req.query as Record<string, unknown>)
           .then(() => {
             res
               .status(200)
